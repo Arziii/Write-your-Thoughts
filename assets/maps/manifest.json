@@ -1,0 +1,1610 @@
+[
+  {
+    "id": "peak_01",
+    "category": "mountains",
+    "path": "stamps/mountains/peak_01.png",
+    "width": 266,
+    "height": 137,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Landforms/Mountains/Mountain 015.png",
+    "original_size": [
+      234,
+      105
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "peak_02",
+    "category": "mountains",
+    "path": "stamps/mountains/peak_02.png",
+    "width": 302,
+    "height": 184,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Landforms/Mountains/Mountain 017.png",
+    "original_size": [
+      270,
+      152
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "ridge_01",
+    "category": "mountains",
+    "path": "stamps/mountains/ridge_01.png",
+    "width": 482,
+    "height": 205,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Landforms/Mountain Range/Mountain Range 003.png",
+    "original_size": [
+      450,
+      173
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "ridge_02",
+    "category": "mountains",
+    "path": "stamps/mountains/ridge_02.png",
+    "width": 512,
+    "height": 174,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Landforms/Mountain Range/Mountain Range 014.png",
+    "original_size": [
+      592,
+      175
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "foothills_01",
+    "category": "mountains",
+    "path": "stamps/mountains/foothills_01.png",
+    "width": 247,
+    "height": 111,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Landforms/Mountains/Mountain 012.png",
+    "original_size": [
+      215,
+      79
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "mountain_cluster_01",
+    "category": "mountains",
+    "path": "stamps/mountains/mountain_cluster_01.png",
+    "width": 512,
+    "height": 261,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Landforms/Mountain Range/Mountain Range 021.png",
+    "original_size": [
+      1442,
+      703
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "small_cluster_01",
+    "category": "forests",
+    "path": "stamps/forests/small_cluster_01.png",
+    "width": 292,
+    "height": 118,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Forests/Forest 025.png",
+    "original_size": [
+      260,
+      86
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "small_cluster_02",
+    "category": "forests",
+    "path": "stamps/forests/small_cluster_02.png",
+    "width": 305,
+    "height": 209,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Forests/Forest 005.png",
+    "original_size": [
+      273,
+      177
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "medium_cluster_01",
+    "category": "forests",
+    "path": "stamps/forests/medium_cluster_01.png",
+    "width": 358,
+    "height": 304,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Forests/Forest 007.png",
+    "original_size": [
+      326,
+      272
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "medium_cluster_02",
+    "category": "forests",
+    "path": "stamps/forests/medium_cluster_02.png",
+    "width": 360,
+    "height": 204,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Forests/Forest 011.png",
+    "original_size": [
+      328,
+      172
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "large_cluster_01",
+    "category": "forests",
+    "path": "stamps/forests/large_cluster_01.png",
+    "width": 428,
+    "height": 225,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Forests/Forest 017.png",
+    "original_size": [
+      396,
+      193
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "large_cluster_02",
+    "category": "forests",
+    "path": "stamps/forests/large_cluster_02.png",
+    "width": 512,
+    "height": 234,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Forests/Forest 020.png",
+    "original_size": [
+      500,
+      210
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "village_01",
+    "category": "settlements",
+    "path": "stamps/settlements/village_01.png",
+    "width": 132,
+    "height": 87,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Settlements/Villages/Standard/Village 017.png",
+    "original_size": [
+      100,
+      55
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "town_01",
+    "category": "settlements",
+    "path": "stamps/settlements/town_01.png",
+    "width": 127,
+    "height": 131,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Settlements/Town/Standard/Town 012.png",
+    "original_size": [
+      95,
+      99
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "castle_01",
+    "category": "settlements",
+    "path": "stamps/settlements/castle_01.png",
+    "width": 273,
+    "height": 166,
+    "original_file": "Van der Aa Cartography Brushes 2.0 PNG Pack/Settlements/Villages/Elevated/Elevated Village 001.png",
+    "original_size": [
+      241,
+      134
+    ],
+    "license": "CC0-1.0",
+    "source": "https://kmalexander.com/2019/09/17/van-der-aa-a-free-18th-century-cartography-brush-set-for-fantasy-maps/"
+  },
+  {
+    "id": "alpine_range",
+    "category": "mountains",
+    "path": "stamps/mountains/alpine_range.png",
+    "width": 373,
+    "height": 273,
+    "label": "Alpine range",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "foothills",
+    "category": "mountains",
+    "path": "stamps/mountains/foothills.png",
+    "width": 288,
+    "height": 155,
+    "label": "Foothills",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "misty_peak",
+    "category": "mountains",
+    "path": "stamps/mountains/misty_peak.png",
+    "width": 288,
+    "height": 234,
+    "label": "Misty peak",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "rocky_ridge",
+    "category": "mountains",
+    "path": "stamps/mountains/rocky_ridge.png",
+    "width": 288,
+    "height": 183,
+    "label": "Rocky ridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "snow_peak",
+    "category": "mountains",
+    "path": "stamps/mountains/snow_peak.png",
+    "width": 288,
+    "height": 218,
+    "label": "Snow peak",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "snow_ridge",
+    "category": "mountains",
+    "path": "stamps/mountains/snow_ridge.png",
+    "width": 288,
+    "height": 194,
+    "label": "Snow ridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ancient_oak",
+    "category": "forests",
+    "path": "stamps/forests/ancient_oak.png",
+    "width": 288,
+    "height": 255,
+    "label": "Ancient oak",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "dense_forest",
+    "category": "forests",
+    "path": "stamps/forests/dense_forest.png",
+    "width": 377,
+    "height": 231,
+    "label": "Dense forest",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "mixed_forest",
+    "category": "forests",
+    "path": "stamps/forests/mixed_forest.png",
+    "width": 332,
+    "height": 230,
+    "label": "Mixed forest",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "oak_grove",
+    "category": "forests",
+    "path": "stamps/forests/oak_grove.png",
+    "width": 288,
+    "height": 248,
+    "label": "Oak grove",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "pine_grove",
+    "category": "forests",
+    "path": "stamps/forests/pine_grove.png",
+    "width": 288,
+    "height": 259,
+    "label": "Pine grove",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "woodland",
+    "category": "forests",
+    "path": "stamps/forests/woodland.png",
+    "width": 288,
+    "height": 245,
+    "label": "Woodland",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "coastal_castle",
+    "category": "settlements",
+    "path": "stamps/settlements/coastal_castle.png",
+    "width": 512,
+    "height": 374,
+    "label": "Coastal castle",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "painted_castle",
+    "category": "settlements",
+    "path": "stamps/settlements/Hand-Painted Medieval Castle Illustration-1.png",
+    "width": 512,
+    "height": 341,
+    "label": "Painted castle",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "painted_town",
+    "category": "settlements",
+    "path": "stamps/settlements/Hand-Painted Medieval Fantasy Town-2.png",
+    "width": 512,
+    "height": 341,
+    "label": "Painted town",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "village",
+    "category": "settlements",
+    "path": "stamps/settlements/village.png",
+    "width": 501,
+    "height": 342,
+    "label": "Village",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "walled_town",
+    "category": "settlements",
+    "path": "stamps/settlements/walled_town.png",
+    "width": 501,
+    "height": 336,
+    "label": "Walled town",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "watercolour_village",
+    "category": "settlements",
+    "path": "stamps/settlements/Watercolour Medieval Village Cluster-3.png",
+    "width": 512,
+    "height": 341,
+    "label": "Watercolour village",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "small_fishing_boat",
+    "category": "maritime",
+    "path": "stamps/maritime/small_fishing_boat.png",
+    "width": 512,
+    "height": 512,
+    "label": "Small fishing boat",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "merchant_ship",
+    "category": "maritime",
+    "path": "stamps/maritime/merchant_ship.png",
+    "width": 512,
+    "height": 512,
+    "label": "Merchant ship",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "pirate_ship",
+    "category": "maritime",
+    "path": "stamps/maritime/pirate_ship.png",
+    "width": 512,
+    "height": 512,
+    "label": "Pirate ship",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "royal_galleon",
+    "category": "maritime",
+    "path": "stamps/maritime/royal_galleon.png",
+    "width": 512,
+    "height": 512,
+    "label": "Royal galleon",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "medieval_warship",
+    "category": "maritime",
+    "path": "stamps/maritime/medieval_warship.png",
+    "width": 512,
+    "height": 512,
+    "label": "Medieval warship",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "viking_longship",
+    "category": "maritime",
+    "path": "stamps/maritime/viking_longship.png",
+    "width": 512,
+    "height": 512,
+    "label": "Viking longship",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ghost_ship",
+    "category": "maritime",
+    "path": "stamps/maritime/ghost_ship.png",
+    "width": 512,
+    "height": 512,
+    "label": "Ghost ship",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "wooden_shipwreck",
+    "category": "maritime",
+    "path": "stamps/maritime/wooden_shipwreck.png",
+    "width": 512,
+    "height": 512,
+    "label": "Wooden shipwreck",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "wooden_dock",
+    "category": "maritime",
+    "path": "stamps/maritime/wooden_dock.png",
+    "width": 512,
+    "height": 512,
+    "label": "Wooden dock",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "stone_lighthouse",
+    "category": "maritime",
+    "path": "stamps/maritime/stone_lighthouse.png",
+    "width": 512,
+    "height": 512,
+    "label": "Stone lighthouse",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "dragon",
+    "category": "monsters",
+    "path": "stamps/monsters/dragon.png",
+    "width": 512,
+    "height": 512,
+    "label": "Dragon",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "sea_serpent",
+    "category": "monsters",
+    "path": "stamps/monsters/sea_serpent.png",
+    "width": 512,
+    "height": 512,
+    "label": "Sea serpent",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "kraken",
+    "category": "monsters",
+    "path": "stamps/monsters/kraken.png",
+    "width": 512,
+    "height": 512,
+    "label": "Kraken",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "griffin",
+    "category": "monsters",
+    "path": "stamps/monsters/griffin.png",
+    "width": 512,
+    "height": 512,
+    "label": "Griffin",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "giant_wolf",
+    "category": "monsters",
+    "path": "stamps/monsters/giant_wolf.png",
+    "width": 512,
+    "height": 512,
+    "label": "Giant wolf",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "treant",
+    "category": "monsters",
+    "path": "stamps/monsters/treant.png",
+    "width": 512,
+    "height": 512,
+    "label": "Treant",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "hydra",
+    "category": "monsters",
+    "path": "stamps/monsters/hydra.png",
+    "width": 512,
+    "height": 512,
+    "label": "Hydra",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "phoenix",
+    "category": "monsters",
+    "path": "stamps/monsters/phoenix.png",
+    "width": 512,
+    "height": 512,
+    "label": "Phoenix",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "giant_spider",
+    "category": "monsters",
+    "path": "stamps/monsters/giant_spider.png",
+    "width": 512,
+    "height": 512,
+    "label": "Giant spider",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "stone_golem",
+    "category": "monsters",
+    "path": "stamps/monsters/stone_golem.png",
+    "width": 512,
+    "height": 512,
+    "label": "Stone golem",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ice_dragon",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/ice_dragon.png",
+    "width": 512,
+    "height": 341,
+    "label": "Ice dragon",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "wyvern",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/wyvern.png",
+    "width": 512,
+    "height": 341,
+    "label": "Wyvern",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "leviathan",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/leviathan.png",
+    "width": 512,
+    "height": 341,
+    "label": "Leviathan",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "giant_scorpion",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/giant_scorpion.png",
+    "width": 512,
+    "height": 341,
+    "label": "Giant scorpion",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "giant_turtle",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/giant_turtle.png",
+    "width": 512,
+    "height": 341,
+    "label": "Giant turtle",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "minotaur",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/minotaur.png",
+    "width": 468,
+    "height": 512,
+    "label": "Minotaur",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "world_serpent",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/world_serpent.png",
+    "width": 512,
+    "height": 341,
+    "label": "World serpent",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "sleeping_titan",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/sleeping_titan.png",
+    "width": 512,
+    "height": 341,
+    "label": "Sleeping titan",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "thunderbird",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/thunderbird.png",
+    "width": 512,
+    "height": 341,
+    "label": "Thunderbird",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "frost_stag",
+    "category": "mythical_creatures",
+    "path": "stamps/mythical_creatures/frost_stag.png",
+    "width": 468,
+    "height": 512,
+    "label": "Frost stag",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "volcano",
+    "category": "landmarks",
+    "path": "stamps/landmarks/volcano.png",
+    "width": 512,
+    "height": 512,
+    "label": "Volcano",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "waterfall",
+    "category": "landmarks",
+    "path": "stamps/landmarks/waterfall.png",
+    "width": 512,
+    "height": 512,
+    "label": "Waterfall",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "floating_island",
+    "category": "landmarks",
+    "path": "stamps/landmarks/floating_island.png",
+    "width": 512,
+    "height": 512,
+    "label": "Floating island",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ancient_tree",
+    "category": "landmarks",
+    "path": "stamps/landmarks/ancient_tree.png",
+    "width": 512,
+    "height": 512,
+    "label": "Ancient tree",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "crystal_cave",
+    "category": "landmarks",
+    "path": "stamps/landmarks/crystal_cave.png",
+    "width": 512,
+    "height": 512,
+    "label": "Crystal cave",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "magical_portal",
+    "category": "landmarks",
+    "path": "stamps/landmarks/magical_portal.png",
+    "width": 512,
+    "height": 512,
+    "label": "Magical portal",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "rune_circle",
+    "category": "landmarks",
+    "path": "stamps/landmarks/rune_circle.png",
+    "width": 512,
+    "height": 512,
+    "label": "Rune circle",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "floating_crystal",
+    "category": "landmarks",
+    "path": "stamps/landmarks/floating_crystal.png",
+    "width": 512,
+    "height": 512,
+    "label": "Floating crystal",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ancient_obelisk",
+    "category": "landmarks",
+    "path": "stamps/landmarks/ancient_obelisk.png",
+    "width": 512,
+    "height": 512,
+    "label": "Ancient obelisk",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "mana_spring",
+    "category": "landmarks",
+    "path": "stamps/landmarks/mana_spring.png",
+    "width": 512,
+    "height": 512,
+    "label": "Mana spring",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "dimensional_rift",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/dimensional_rift.png",
+    "width": 341,
+    "height": 512,
+    "label": "Dimensional rift",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "waystone_gate",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/waystone_gate.png",
+    "width": 512,
+    "height": 341,
+    "label": "Waystone gate",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "sacred_tree",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/sacred_tree.png",
+    "width": 512,
+    "height": 468,
+    "label": "Sacred tree",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "magical_barrier",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/magical_barrier.png",
+    "width": 512,
+    "height": 256,
+    "label": "Magical barrier",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "cursed_grove",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/cursed_grove.png",
+    "width": 512,
+    "height": 341,
+    "label": "Cursed grove",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "dark_tower",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/dark_tower.png",
+    "width": 341,
+    "height": 512,
+    "label": "Dark tower",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "celestial_temple",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/celestial_temple.png",
+    "width": 512,
+    "height": 468,
+    "label": "Celestial temple",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ancient_seal",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/ancient_seal.png",
+    "width": 512,
+    "height": 341,
+    "label": "Ancient seal",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "divine_monument",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/divine_monument.png",
+    "width": 449,
+    "height": 512,
+    "label": "Divine monument",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "dungeon_entrance",
+    "category": "magical_landmarks",
+    "path": "stamps/magical_landmarks/dungeon_entrance.png",
+    "width": 512,
+    "height": 468,
+    "label": "Dungeon entrance",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ruined_castle",
+    "category": "ruins",
+    "path": "stamps/ruins/ruined_castle.png",
+    "width": 512,
+    "height": 512,
+    "label": "Ruined castle",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "abandoned_village",
+    "category": "ruins",
+    "path": "stamps/ruins/abandoned_village.png",
+    "width": 512,
+    "height": 512,
+    "label": "Abandoned village",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ancient_temple_ruins",
+    "category": "ruins",
+    "path": "stamps/ruins/ancient_temple_ruins.png",
+    "width": 512,
+    "height": 512,
+    "label": "Ancient temple ruins",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "broken_stone_bridge",
+    "category": "ruins",
+    "path": "stamps/ruins/broken_stone_bridge.png",
+    "width": 512,
+    "height": 512,
+    "label": "Broken stone bridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "forgotten_cemetery",
+    "category": "ruins",
+    "path": "stamps/ruins/forgotten_cemetery.png",
+    "width": 512,
+    "height": 512,
+    "label": "Forgotten cemetery",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ancient_colosseum",
+    "category": "ruins",
+    "path": "stamps/ruins/ancient_colosseum.png",
+    "width": 512,
+    "height": 512,
+    "label": "Ancient colosseum",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "abandoned_mine",
+    "category": "ruins",
+    "path": "stamps/ruins/abandoned_mine.png",
+    "width": 512,
+    "height": 512,
+    "label": "Abandoned mine",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "fallen_statue",
+    "category": "ruins",
+    "path": "stamps/ruins/fallen_statue.png",
+    "width": 512,
+    "height": 512,
+    "label": "Fallen statue",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "giant_fossil",
+    "category": "ruins",
+    "path": "stamps/ruins/giant_fossil.png",
+    "width": 512,
+    "height": 512,
+    "label": "Giant fossil",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "lost_city_gate",
+    "category": "ruins",
+    "path": "stamps/ruins/lost_city_gate.png",
+    "width": 512,
+    "height": 512,
+    "label": "Lost city gate",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "farming_village",
+    "category": "buildings",
+    "path": "stamps/buildings/farming_village.png",
+    "width": 512,
+    "height": 512,
+    "label": "Farming village",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "coastal_trading_town",
+    "category": "buildings",
+    "path": "stamps/buildings/coastal_trading_town.png",
+    "width": 512,
+    "height": 512,
+    "label": "Coastal trading town",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "medieval_walled_city",
+    "category": "buildings",
+    "path": "stamps/buildings/medieval_walled_city.png",
+    "width": 512,
+    "height": 512,
+    "label": "Medieval walled city",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "royal_castle",
+    "category": "buildings",
+    "path": "stamps/buildings/royal_castle.png",
+    "width": 512,
+    "height": 512,
+    "label": "Royal castle",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "mountain_fortress",
+    "category": "buildings",
+    "path": "stamps/buildings/mountain_fortress.png",
+    "width": 512,
+    "height": 512,
+    "label": "Mountain fortress",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "elven_tree_settlement",
+    "category": "buildings",
+    "path": "stamps/buildings/elven_tree_settlement.png",
+    "width": 512,
+    "height": 512,
+    "label": "Elven tree settlement",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "dwarven_mountain_gate",
+    "category": "buildings",
+    "path": "stamps/buildings/dwarven_mountain_gate.png",
+    "width": 512,
+    "height": 512,
+    "label": "Dwarven mountain gate",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "watchtower",
+    "category": "buildings",
+    "path": "stamps/buildings/watchtower.png",
+    "width": 512,
+    "height": 512,
+    "label": "Watchtower",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "temple",
+    "category": "buildings",
+    "path": "stamps/buildings/temple.png",
+    "width": 512,
+    "height": 512,
+    "label": "Temple",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "expedition_camp",
+    "category": "buildings",
+    "path": "stamps/buildings/expedition_camp.png",
+    "width": 512,
+    "height": 512,
+    "label": "Expedition camp",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "fishing_village",
+    "category": "outposts",
+    "path": "stamps/outposts/fishing_village.png",
+    "width": 512,
+    "height": 341,
+    "label": "Fishing village",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "floating_merchant_market",
+    "category": "outposts",
+    "path": "stamps/outposts/floating_merchant_market.png",
+    "width": 512,
+    "height": 468,
+    "label": "Floating merchant market",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "fortified_harbor",
+    "category": "outposts",
+    "path": "stamps/outposts/fortified_harbor.png",
+    "width": 512,
+    "height": 341,
+    "label": "Fortified harbor",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "covered_wooden_bridge",
+    "category": "outposts",
+    "path": "stamps/outposts/covered_wooden_bridge.png",
+    "width": 512,
+    "height": 341,
+    "label": "Covered wooden bridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "castle_drawbridge",
+    "category": "outposts",
+    "path": "stamps/outposts/castle_drawbridge.png",
+    "width": 512,
+    "height": 468,
+    "label": "Castle drawbridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "passenger_carriage",
+    "category": "outposts",
+    "path": "stamps/outposts/passenger_carriage.png",
+    "width": 512,
+    "height": 341,
+    "label": "Passenger carriage",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "terraced_vineyard",
+    "category": "outposts",
+    "path": "stamps/outposts/terraced_vineyard.png",
+    "width": 512,
+    "height": 384,
+    "label": "Terraced vineyard",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "desert_fortress",
+    "category": "outposts",
+    "path": "stamps/outposts/desert_fortress.png",
+    "width": 512,
+    "height": 341,
+    "label": "Desert fortress",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "frontier_palisade",
+    "category": "outposts",
+    "path": "stamps/outposts/frontier_palisade.png",
+    "width": 512,
+    "height": 341,
+    "label": "Frontier palisade",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "roadside_milestone",
+    "category": "outposts",
+    "path": "stamps/outposts/roadside_milestone.png",
+    "width": 512,
+    "height": 472,
+    "label": "Roadside milestone",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "stone_arch_bridge",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/stone_arch_bridge.png",
+    "width": 512,
+    "height": 512,
+    "label": "Stone arch bridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "rope_suspension_bridge",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/rope_suspension_bridge.png",
+    "width": 512,
+    "height": 512,
+    "label": "Rope suspension bridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "stone_aqueduct",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/stone_aqueduct.png",
+    "width": 512,
+    "height": 512,
+    "label": "Stone aqueduct",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "windmill",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/windmill.png",
+    "width": 512,
+    "height": 512,
+    "label": "Windmill",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "watermill",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/watermill.png",
+    "width": 512,
+    "height": 512,
+    "label": "Watermill",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "merchant_caravan",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/merchant_caravan.png",
+    "width": 512,
+    "height": 512,
+    "label": "Merchant caravan",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "fantasy_airship",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/fantasy_airship.png",
+    "width": 512,
+    "height": 512,
+    "label": "Fantasy airship",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "farm_fields",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/farm_fields.png",
+    "width": 512,
+    "height": 512,
+    "label": "Farm fields",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "trading_post",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/trading_post.png",
+    "width": 512,
+    "height": 512,
+    "label": "Trading post",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "roadside_inn",
+    "category": "infrastructure",
+    "path": "stamps/infrastructure/roadside_inn.png",
+    "width": 512,
+    "height": 512,
+    "label": "Roadside inn",
+    "settlement": true,
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "mountain_arch",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/mountain_arch.png",
+    "width": 427,
+    "height": 512,
+    "label": "Mountain arch",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "deep_canyon",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/deep_canyon.png",
+    "width": 512,
+    "height": 487,
+    "label": "Deep canyon",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "giant_sinkhole",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/giant_sinkhole.png",
+    "width": 512,
+    "height": 341,
+    "label": "Giant sinkhole",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "desert_oasis",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/desert_oasis.png",
+    "width": 512,
+    "height": 341,
+    "label": "Desert oasis",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "mushroom_forest",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/mushroom_forest.png",
+    "width": 512,
+    "height": 468,
+    "label": "Mushroom forest",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "meteor_crater",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/meteor_crater.png",
+    "width": 512,
+    "height": 341,
+    "label": "Meteor crater",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "coral_reef",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/coral_reef.png",
+    "width": 512,
+    "height": 341,
+    "label": "Coral reef",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "iceberg",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/iceberg.png",
+    "width": 512,
+    "height": 341,
+    "label": "Iceberg",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "natural_stone_bridge",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/natural_stone_bridge.png",
+    "width": 512,
+    "height": 256,
+    "label": "Natural stone bridge",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "giant_whirlpool",
+    "category": "terrain_features",
+    "path": "stamps/terrain_features/giant_whirlpool.png",
+    "width": 512,
+    "height": 341,
+    "label": "Giant whirlpool",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ground_fog",
+    "category": "weather",
+    "path": "stamps/weather/ground_fog.png",
+    "width": 512,
+    "height": 256,
+    "label": "Ground fog",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "drifting_clouds",
+    "category": "weather",
+    "path": "stamps/weather/drifting_clouds.png",
+    "width": 512,
+    "height": 341,
+    "label": "Drifting clouds",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "thunderstorm",
+    "category": "weather",
+    "path": "stamps/weather/thunderstorm.png",
+    "width": 512,
+    "height": 512,
+    "label": "Thunderstorm",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "snowstorm",
+    "category": "weather",
+    "path": "stamps/weather/snowstorm.png",
+    "width": 512,
+    "height": 512,
+    "label": "Snowstorm",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "sandstorm",
+    "category": "weather",
+    "path": "stamps/weather/sandstorm.png",
+    "width": 512,
+    "height": 341,
+    "label": "Sandstorm",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "tornado",
+    "category": "weather",
+    "path": "stamps/weather/tornado.png",
+    "width": 512,
+    "height": 512,
+    "label": "Tornado",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ocean_mist",
+    "category": "weather",
+    "path": "stamps/weather/ocean_mist.png",
+    "width": 512,
+    "height": 500,
+    "label": "Ocean mist",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "volcanic_smoke",
+    "category": "weather",
+    "path": "stamps/weather/volcanic_smoke.png",
+    "width": 512,
+    "height": 512,
+    "label": "Volcanic smoke",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "aurora",
+    "category": "weather",
+    "path": "stamps/weather/aurora.png",
+    "width": 512,
+    "height": 512,
+    "label": "Aurora",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "ocean_waves",
+    "category": "weather",
+    "path": "stamps/weather/ocean_waves.png",
+    "width": 512,
+    "height": 341,
+    "label": "Ocean waves",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "compass_rose",
+    "category": "decorations",
+    "path": "stamps/decorations/compass_rose.png",
+    "width": 512,
+    "height": 512,
+    "label": "Compass rose",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "kingdom_flag",
+    "category": "decorations",
+    "path": "stamps/decorations/kingdom_flag.png",
+    "width": 512,
+    "height": 512,
+    "label": "Kingdom flag",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "royal_banner",
+    "category": "decorations",
+    "path": "stamps/decorations/royal_banner.png",
+    "width": 512,
+    "height": 512,
+    "label": "Royal banner",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "guild_shield",
+    "category": "decorations",
+    "path": "stamps/decorations/guild_shield.png",
+    "width": 512,
+    "height": 512,
+    "label": "Guild shield",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "capital_marker",
+    "category": "decorations",
+    "path": "stamps/decorations/capital_marker.png",
+    "width": 512,
+    "height": 512,
+    "label": "Capital marker",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "treasure_marker",
+    "category": "decorations",
+    "path": "stamps/decorations/treasure_marker.png",
+    "width": 512,
+    "height": 512,
+    "label": "Treasure marker",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "danger_marker",
+    "category": "decorations",
+    "path": "stamps/decorations/danger_marker.png",
+    "width": 512,
+    "height": 512,
+    "label": "Danger marker",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "quest_marker",
+    "category": "decorations",
+    "path": "stamps/decorations/quest_marker.png",
+    "width": 512,
+    "height": 512,
+    "label": "Quest marker",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "dungeon_marker",
+    "category": "decorations",
+    "path": "stamps/decorations/dungeon_marker.png",
+    "width": 512,
+    "height": 512,
+    "label": "Dungeon marker",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  },
+  {
+    "id": "blank_map_label",
+    "category": "decorations",
+    "path": "stamps/decorations/blank_map_label.png",
+    "width": 512,
+    "height": 171,
+    "label": "Blank map label",
+    "license": "CC0-1.0",
+    "source": "Author-generated (AI-assisted and customized) for Write Your Thoughts"
+  }
+]
