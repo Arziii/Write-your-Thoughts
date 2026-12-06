@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="32" viewBox="0 0 240 32">
+  <defs>
+    <g id="half">
+      <g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+        <path stroke-width="1.2" d="M106 16H78M68 16H41M33 16H12"/>
+        <path stroke-width="1" d="M104 10C94 4 82 4 74 12M104 22C94 28 82 28 74 20"/>
+        <path stroke-width="1" d="M62 12L49 16L37 11L22 18"/>
+        <circle cx="73" cy="16" r="3.5" stroke-width="1.15"/>
+        <circle cx="37" cy="16" r="2.2" stroke-width="1"/>
+      </g>
+      <g fill="#000">
+        <path d="M90 6L91.1 8.8L94 9.8L91.1 10.8L90 13.5L88.9 10.8L86 9.8L88.9 8.8Z"/>
+        <path d="M51 7L51.8 9.2L54 10L51.8 10.8L51 13L50.2 10.8L48 10L50.2 9.2Z"/>
+        <path d="M22 13L22.9 15.2L25 16L22.9 16.8L22 19L21.1 16.8L19 16L21.1 15.2Z"/>
+        <circle cx="62" cy="12" r="1.1"/>
+        <circle cx="49" cy="16" r="1.1"/>
+        <circle cx="37" cy="11" r="1"/>
+        <circle cx="6" cy="16" r="1.3"/>
+      </g>
+    </g>
+  </defs>
+  <use href="#half"/>
+  <use href="#half" transform="translate(240 0) scale(-1 1)"/>
+  <circle cx="120" cy="16" r="9" fill="none" stroke="#000" stroke-width="1.2"/>
+  <circle cx="120" cy="16" r="5" fill="none" stroke="#000" stroke-width="0.9"/>
+  <path fill="#000" d="M120 2L121.6 12.8L127.5 8.5L123.2 14.4L134 16L123.2 17.6L127.5 23.5L121.6 19.2L120 30L118.4 19.2L112.5 23.5L116.8 17.6L106 16L116.8 14.4L112.5 8.5L118.4 12.8Z"/>
+</svg>

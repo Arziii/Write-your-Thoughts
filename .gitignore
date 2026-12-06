@@ -1,0 +1,20 @@
+.agents/
+assets/Screenshot.png
+skills-lock.json
+/app/build/voices/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Build Artifacts & Dependencies
+app/node_modules/
+app/out/
+app/dist/
+app/dist-electron/
+
+# Local User Databases & Backups
+*.db
+*.db.tmp
+*.db-journal

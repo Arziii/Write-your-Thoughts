@@ -1,0 +1,162 @@
+{
+  "name": "write-your-thoughts",
+  "version": "1.1.0-beta.1",
+  "license": "MIT",
+  "author": "Arziii",
+  "type": "module",
+  "description": "An open-source, local-first desktop writing studio for novelists and worldbuilders with offline grammar checking, fantasy mapping, and optional local AI or cloud sync",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Arziii/Write-your-Thoughts.git"
+  },
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "setup:kokoro": "node scripts/setup-kokoro.cjs",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "test": "node --test tests/smoke.test.mjs",
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "dist:win": "npm run build && electron-builder --win --x64",
+    "release": "npm run build && electron-builder --win --x64 -p always"
+  },
+  "build": {
+    "appId": "com.writeyourthoughts.app",
+    "productName": "Write Your Thoughts",
+    "files": [
+      "out/main/**",
+      "out/preload/**",
+      "out/renderer/**",
+      "package.json",
+      "build/icon.*",
+      "!**/*.map",
+      "!.env",
+      "!.env.*"
+    ],
+    "extraResources": [
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "../THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Arziii",
+        "repo": "Write-your-Thoughts"
+      }
+    ],
+    "directories": {
+      "buildResources": "build"
+    },
+    "protocols": {
+      "name": "Write Your Thoughts",
+      "schemes": [
+        "wyt"
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Write Your Thoughts"
+    },
+    "mac": {
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "icon": "build/icon.png"
+    }
+  },
+  "dependencies": {
+    "@fontsource/cinzel": "^5.3.0",
+    "@fontsource/cormorant-garamond": "^5.3.0",
+    "@fontsource/crimson-pro": "^5.3.0",
+    "@fontsource/dm-sans": "^5.3.0",
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/lora": "^5.3.0",
+    "@fontsource/playfair-display": "^5.3.0",
+    "@hello-pangea/dnd": "^18.0.1",
+    "@sereneinserenade/tiptap-search-and-replace": "^0.1.1",
+    "@supabase/supabase-js": "^2.39.0",
+    "@tiptap/core": "^2.1.13",
+    "@tiptap/extension-bold": "^2.1.13",
+    "@tiptap/extension-bullet-list": "^2.1.13",
+    "@tiptap/extension-character-count": "^2.1.13",
+    "@tiptap/extension-color": "^2.1.13",
+    "@tiptap/extension-document": "^2.1.13",
+    "@tiptap/extension-dropcursor": "^2.1.13",
+    "@tiptap/extension-gapcursor": "^2.1.13",
+    "@tiptap/extension-hard-break": "^2.1.13",
+    "@tiptap/extension-heading": "^2.1.13",
+    "@tiptap/extension-highlight": "^2.1.13",
+    "@tiptap/extension-history": "^2.1.13",
+    "@tiptap/extension-horizontal-rule": "^2.1.13",
+    "@tiptap/extension-image": "^2.1.13",
+    "@tiptap/extension-italic": "^2.1.13",
+    "@tiptap/extension-link": "^2.1.13",
+    "@tiptap/extension-list-item": "^2.1.13",
+    "@tiptap/extension-ordered-list": "^2.1.13",
+    "@tiptap/extension-paragraph": "^2.1.13",
+    "@tiptap/extension-placeholder": "^2.1.13",
+    "@tiptap/extension-strike": "^2.1.13",
+    "@tiptap/extension-text": "^2.1.13",
+    "@tiptap/extension-text-align": "^2.1.13",
+    "@tiptap/extension-text-style": "^2.1.13",
+    "@tiptap/extension-underline": "^2.1.13",
+    "@tiptap/react": "^2.1.13",
+    "@tiptap/starter-kit": "^2.1.13",
+    "clsx": "^2.1.0",
+    "date-fns": "^3.3.1",
+    "docx": "^9.16.2",
+    "electron-updater": "^6.8.9",
+    "epub-gen-memory": "^1.1.2",
+    "harper.js": "^3.2.0",
+    "htmlparser2": "^7.2.0",
+    "lucide-react": "^0.344.0",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.22.1",
+    "sql.js": "^1.12.0",
+    "tailwind-merge": "^2.2.1",
+    "turndown": "^7.2.4",
+    "uuid": "^9.0.1",
+    "zustand": "^4.5.1"
+  },
+  "devDependencies": {
+    "@electron-toolkit/preload": "^3.0.0",
+    "@electron-toolkit/utils": "^3.0.0",
+    "@types/node": "^20.11.19",
+    "@types/react": "^18.2.56",
+    "@types/react-dom": "^18.2.19",
+    "@types/sql.js": "^1.4.9",
+    "@types/turndown": "^5.0.6",
+    "@types/uuid": "^9.0.7",
+    "@typescript-eslint/eslint-plugin": "^7.0.2",
+    "@typescript-eslint/parser": "^7.0.2",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.18",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^3.1.0",
+    "eslint": "^8.56.0",
+    "postcss": "^8.4.35",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5.3.3",
+    "vite": "^5.1.4"
+  }
+}
