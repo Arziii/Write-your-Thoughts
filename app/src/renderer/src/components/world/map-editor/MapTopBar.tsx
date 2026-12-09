@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
-import { ArrowLeft, Download, Layers, Loader2, Redo2, Sparkles, Undo2 } from 'lucide-react'
+import { ArrowLeft, Download, Layers, Loader2, Redo2, Undo2, Wand2 } from 'lucide-react'
 import { cn } from '../../../utils'
+import type { MapSaveStatus } from './mapSaveQueue'
 
 interface MapTopBarProps {
   exitButtonRef: RefObject<HTMLButtonElement>
@@ -9,6 +10,7 @@ interface MapTopBarProps {
   canRedo: boolean
   inspectorOpen: boolean
   error: string
+  saveStatus: MapSaveStatus
   exportingPng?: boolean
   onExit: () => void
   onUndo: () => void
@@ -26,6 +28,7 @@ export default function MapTopBar({
   canRedo,
   inspectorOpen,
   error,
+  saveStatus,
   exportingPng = false,
   onExit,
   onUndo,
@@ -66,8 +69,10 @@ export default function MapTopBar({
         </span>
       ) : (
         <span role="status" title="Map layers save automatically on this device" className="hidden items-center gap-1.5 text-[11px] text-surface-400 sm:inline-flex">
-          <span className="h-1.5 w-1.5 rounded-full bg-success-400" aria-hidden="true" />
-          <span>Saved</span>
+          {saveStatus === 'saving'
+            ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+            : <span className={cn('h-1.5 w-1.5 rounded-full', saveStatus === 'saved' ? 'bg-success-400' : 'bg-warning-400')} aria-hidden="true" />}
+          <span>{saveStatus === 'saving' ? 'Saving locally…' : saveStatus === 'saved' ? 'Saved locally' : 'Unsaved changes'}</span>
         </span>
       )}
 
@@ -78,7 +83,7 @@ export default function MapTopBar({
           title="Import a draft sketch or map image and convert it into editable layers"
           className="inline-flex items-center gap-1.5 rounded-md border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] px-2.5 py-1 text-xs font-medium text-surface-200 transition-colors hover:bg-surface-850 hover:text-surface-100"
         >
-          <Sparkles className="h-3.5 w-3.5 text-[hsl(var(--brand-green))]" aria-hidden="true" />
+          <Wand2 className="h-3.5 w-3.5 text-[hsl(var(--brand-green))]" aria-hidden="true" />
           <span className="hidden md:inline">Draft to Map</span>
         </button>
       )}

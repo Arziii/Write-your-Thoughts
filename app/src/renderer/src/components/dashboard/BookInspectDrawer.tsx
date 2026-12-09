@@ -433,7 +433,7 @@ export default function BookInspectDrawer({
               {confirmingDelete ? (
                 <div className="space-y-2.5 rounded-xl border border-danger-500/40 bg-danger-500/10 p-3">
                   <p className="text-xs font-medium text-danger-400">
-                    Permanently delete &ldquo;{book.title}&rdquo; along with all its chapters, maps, and worldbuilding records?
+                    Move &ldquo;{book.title}&rdquo; to Recycle Bin? You can restore it anytime from Settings → Recycle Bin.
                   </p>
                   <div className="flex justify-end gap-2">
                     <Button
@@ -458,7 +458,7 @@ export default function BookInspectDrawer({
                         }
                       }}
                     >
-                      {isDeleting ? 'Deleting…' : 'Confirm Delete'}
+                      {isDeleting ? 'Moving…' : 'Move to Recycle Bin'}
                     </Button>
                   </div>
                 </div>

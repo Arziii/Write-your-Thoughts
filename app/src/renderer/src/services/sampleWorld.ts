@@ -139,7 +139,14 @@ export async function createSampleWorld(userId: string): Promise<Book> {
   await window.api.chapters.save({ id: ch2.id, content: ch2Html, wordCount: countWords(ch2Html) })
 
   const atlas = await window.api.maps.create({ bookId: book.id, name: 'The Coast of Oakhaven' })
-  await initializeParchmentMap(atlas.id, true)
+  await initializeParchmentMap(atlas.id, 'continental-realm', {
+    'land-main': 'Oakhaven Coast',
+    t1: 'The Salt Archive',
+    t2: 'Oakhaven Harbor',
+    t3: 'Sunken Spire of Vael',
+    'river-1': 'Tidewatch Run',
+    'road-1': 'Breakwater Road',
+  })
   await Promise.all([
     window.api.maps.savePin({ mapId: atlas.id, locationId: harbor.id, x: 0.58, y: 0.57 }),
     window.api.maps.savePin({ mapId: atlas.id, locationId: archive.id, x: 0.33, y: 0.39 }),

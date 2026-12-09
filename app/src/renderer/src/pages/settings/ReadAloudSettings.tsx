@@ -1,6 +1,6 @@
 import { Square, Volume2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { KOKORO_VOICES } from '../../../../shared/kokoro'
+import { KOKORO_VOICES, isKokoroReady, kokoroStatusMessage, type KokoroStatus } from '../../../../shared/kokoro'
 import {
   createReadingUtterance, getKokoroApi, getLocalVoices, getReadingStyle, kokoroError, prepareKokoroAudio,
   READING_STYLES, resolveLocalVoice, useReadAloudPreferences, type ReadingProvider, type ReadingStyle,
@@ -20,7 +20,9 @@ export default function ReadAloudSettings() {
   const { provider, voiceURI, kokoroVoiceId, styleId, aiNarration, setProvider, setVoiceURI, setKokoroVoiceId, setStyleId, setAiNarration } = useReadAloudPreferences()
   const addToast = useToastStore(state => state.addToast)
   const [voices, setVoices] = useState(getLocalVoices)
-  const [kokoroAvailable, setKokoroAvailable] = useState<boolean | null>(null)
+  const [kokoroStatus, setKokoroStatus] = useState<KokoroStatus | null>(null)
+  const [kokoroCheckFailed, setKokoroCheckFailed] = useState(false)
+  const kokoroAvailable = isKokoroReady(kokoroStatus)
   const [isPreviewing, setIsPreviewing] = useState(false)
   const previewRef = useRef<VoicePreview | null>(null)
   const selectedVoice = resolveLocalVoice(voices, voiceURI)
@@ -46,10 +48,10 @@ export default function ReadAloudSettings() {
 
   useEffect(() => {
     let current = true
-    Promise.resolve().then(() => getKokoroApi().available()).then(available => {
-      if (current) setKokoroAvailable(available)
+    Promise.resolve().then(() => getKokoroApi().status()).then(status => {
+      if (current) setKokoroStatus(status)
     }).catch(() => {
-      if (current) setKokoroAvailable(false)
+      if (current) setKokoroCheckFailed(true)
     })
     return () => { current = false }
   }, [])
@@ -134,10 +136,12 @@ export default function ReadAloudSettings() {
               setProvider(event.target.value as ReadingProvider)
             }}
           >
-            <option value="windows">Windows Voices</option>
-            <option value="kokoro" disabled={!kokoroAvailable}>Kokoro (Built-in)</option>
+            <option value="windows">System Voices</option>
+            <option value="kokoro" disabled={!kokoroAvailable}>Kokoro (Optional)</option>
           </select>
-          {kokoroAvailable === false && <p className="mt-1.5 text-xs text-surface-500">Kokoro voice files are unavailable in this build.</p>}
+          <p role="status" className="mt-1.5 text-xs text-surface-400">
+            {kokoroStatus ? kokoroStatusMessage(kokoroStatus) : kokoroCheckFailed ? 'Could not check Kokoro. Open or restart the desktop app. System Voices remain available.' : 'Checking optional Kokoro runtime and voice files…'}
+          </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           {usingKokoro ? (
@@ -175,14 +179,14 @@ export default function ReadAloudSettings() {
                 }}
                 disabled={!voices.length}
               >
-                <option value="">Automatic (Windows)</option>
+                <option value="">Automatic (System)</option>
                 {voiceURI && !voices.some(voice => voice.voiceURI === voiceURI) && (
                   <option value={voiceURI} disabled>Saved voice unavailable</option>
                 )}
                 {voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name}</option>)}
               </select>
               <p className="mt-1.5 text-xs text-surface-500">
-                {voiceMissing ? `Using ${selectedVoice?.name} on this device.` : 'Uses installed Windows voices offline.'}
+                {voiceMissing ? `Using ${selectedVoice?.name} on this device.` : 'Uses installed device voices offline.'}
               </p>
             </div>
           )}
@@ -212,7 +216,7 @@ export default function ReadAloudSettings() {
             <p className="mt-1.5 text-xs text-surface-500">Match Voice Preview reads the original text with the selected voice and reading style. AI Storytelling also adapts the wording.</p>
           </div>
         )}
-        {!usingKokoro && !voices.length && <p className="text-sm text-surface-400">If no voices appear, check the installed voices in Windows Speech settings.</p>}
+        {!usingKokoro && !voices.length && <p className="text-sm text-surface-400">If no voices appear, check your operating system’s installed speech voices.</p>}
         <button type="button" disabled={usingKokoro ? !kokoroAvailable || !selectedKokoro : !selectedVoice} onClick={togglePreview} className={BUTTON_CLASS}>
           <PreviewIcon className="h-4 w-4" aria-hidden="true" />
           {isPreviewing ? 'Stop preview' : 'Preview voice'}

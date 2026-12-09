@@ -1,5 +1,5 @@
 // ── Electron API type (from preload) ────────────────────────────────
-import type { ElectronAPI } from '../../preload/index'
+import type { ElectronAPI } from '../../../preload/index'
 
 declare global {
   interface Window {

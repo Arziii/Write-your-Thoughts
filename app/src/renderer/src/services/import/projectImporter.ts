@@ -9,6 +9,7 @@ import {
   type SupportedImportFormat,
 } from './documentParsers'
 import { isZipBytes, readZipEntries } from './zipReader'
+import { ImportContext, ImportLimitError, isImportStopError, readImportFile, throwIfImportCanceled, type ImportLimits } from './importControl'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useStoryBibleStore } from '../../stores/storyBibleStore'
 import { scheduleCloudSync } from '../syncService'
@@ -77,6 +78,7 @@ export interface CommitImportOptions {
   items: ImportCandidate[]
   syncToActiveWorkspace: boolean
   onProgress?: (done: number, total: number, currentTitle: string) => void
+  signal?: AbortSignal
 }
 
 export interface CommitImportResult {
@@ -85,7 +87,9 @@ export interface CommitImportResult {
   createdBook?: Book
   importedCounts: Partial<Record<ImportEntityKind, number>>
   totalImported: number
-  failed: Array<{ title: string; kind: ImportEntityKind; error: string }>
+  failed: Array<{ id: string; title: string; kind: ImportEntityKind; error: string; createdId?: string }>
+  canceled: boolean
+  remainingIds: string[]
 }
 
 const CHAPTER_HEADING_REGEX =
@@ -425,8 +429,17 @@ export function classifyCandidate(
 
 export async function prepareImportFiles(
   files: File[],
-  options: { smartSplit: boolean }
+  options: { smartSplit: boolean; signal?: AbortSignal; limits?: Partial<ImportLimits> }
 ): Promise<PreparedImportBatch> {
+  const context = new ImportContext(options.signal, options.limits)
+  context.check()
+  if (files.length > context.limits.maxFiles) throw new ImportLimitError('Too many input files were selected.')
+  let selectedBytes = 0
+  for (const file of files) {
+    context.checkFile(file.size)
+    selectedBytes += file.size
+    if (selectedBytes > context.limits.maxInputBytes) throw new ImportLimitError('The selected files exceed the total input limit.')
+  }
   const warnings: string[] = []
   const parsedDocs: ParsedDocument[] = []
   let suggestedBookTitle = ''
@@ -438,6 +451,7 @@ export async function prepareImportFiles(
     sourcePath: string,
     depth = 0
   ) => {
+    await context.checkpoint()
     const fmt = getImportFormat(fileName)
     if (!fmt) {
       warnings.push(`Skipped unsupported file "${sourcePath}".`)
@@ -457,7 +471,7 @@ export async function prepareImportFiles(
         suggestedBookTitle = cleanFileStem(fileName)
       }
       try {
-        const entries = await readZipEntries(bytes)
+        const entries = await readZipEntries(bytes, context)
         for (const entry of entries) {
           if (entry.warning) {
             warnings.push(`${entry.path}: ${entry.warning}`)
@@ -466,25 +480,34 @@ export async function prepareImportFiles(
           await handleFileBytes(entry.bytes, entry.name, entry.path, depth + 1)
         }
       } catch (err: any) {
+        if (isImportStopError(err)) throw err
         warnings.push(`Failed to unpack "${sourcePath}": ${err?.message || 'Unknown error'}`)
       }
       return
     }
 
     rawFilesCount++
+    context.claimDocument()
     try {
-      const doc = await parseDocumentBytes(bytes, fileName, sourcePath)
+      const doc = await parseDocumentBytes(bytes, fileName, sourcePath, context)
+      context.check()
       parsedDocs.push(doc)
     } catch (err: any) {
+      if (isImportStopError(err)) throw err
       warnings.push(`Failed to parse "${sourcePath}": ${err?.message || 'Unknown error'}`)
     }
   }
 
   for (const file of files) {
-    const buffer = await file.arrayBuffer()
-    const bytes = new Uint8Array(buffer)
+    await context.checkpoint()
     const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
-    await handleFileBytes(bytes, file.name, relativePath, 0)
+    try {
+      const bytes = await readImportFile(file, context)
+      await handleFileBytes(bytes, file.name, relativePath, 0)
+    } catch (error) {
+      if (isImportStopError(error)) throw error
+      warnings.push(`Failed to read "${relativePath}": ${error instanceof Error ? error.message : 'Unknown error'}`)
+    }
   }
 
   if (!suggestedBookTitle && files.length === 1) {
@@ -496,11 +519,13 @@ export async function prepareImportFiles(
 
   const expandedDocs: ParsedDocument[] = []
   for (const doc of parsedDocs) {
+    await context.checkpoint()
     if (options.smartSplit) {
       expandedDocs.push(...splitDocumentIntoCandidates(doc))
     } else {
       expandedDocs.push(doc)
     }
+    if (expandedDocs.length > context.limits.maxCandidates) throw new ImportLimitError('The import contains too many sections.')
   }
 
   const candidates: ImportCandidate[] = expandedDocs.map((doc, idx) => {
@@ -793,6 +818,10 @@ export function extractTimelineFields(
 }
 
 export async function commitImportBatch(options: CommitImportOptions): Promise<CommitImportResult> {
+  throwIfImportCanceled(options.signal)
+  const selectedItems = options.items.filter((item) => item.selected)
+  if (!selectedItems.length) throw new Error('Select at least one item to import.')
+  if (selectedItems.length > new ImportContext().limits.maxCandidates) throw new ImportLimitError('Too many items were selected.')
   if (window.api.isMock) {
     throw new Error('Import requires the desktop app.')
   }
@@ -809,6 +838,7 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
       genre: options.createNewBook.genre?.trim() || '',
       description: options.createNewBook.description?.trim() || '',
     })) as Book
+    if (!book?.id) throw new Error('The new story could not be confirmed. Check the library before trying again.')
     useWorkspaceStore.getState().addBook(book)
     createdBook = book
     targetBookId = book.id
@@ -819,7 +849,7 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
     bookTitle = existing?.title || 'Book'
   }
 
-  const selectedItems = options.items.filter((item) => item.selected)
+  const attempted = new Set<string>()
   const importedCounts: Partial<Record<ImportEntityKind, number>> = {}
   const failed: CommitImportResult['failed'] = []
   let totalImported = 0
@@ -842,9 +872,19 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
 
   const workspace = useWorkspaceStore.getState()
   const storyBible = useStoryBibleStore.getState()
+  const canUpdateActiveWorkspace = () => shouldSyncActive && useWorkspaceStore.getState().currentBook?.id === targetBookId
 
   for (let i = 0; i < selectedItems.length; i++) {
+    // Finish any current multi-step record write, then stop before starting another.
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+    if (options.signal?.aborted) break
     const item = selectedItems[i]
+    attempted.add(item.id)
+    let createdId: string | undefined
+    const rememberCreated = (row: { id?: unknown }) => {
+      if (typeof row?.id !== 'string' || !row.id) throw new Error('The new record could not be confirmed.')
+      createdId = row.id
+    }
     const cleanTitle = item.title.trim() || 'Untitled'
     options.onProgress?.(i + 1, selectedItems.length, cleanTitle)
 
@@ -854,12 +894,14 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           title: cleanTitle,
         })) as Chapter
+        rememberCreated(created)
         const saved = await window.api.chapters.save({
           id: created.id,
           content: item.html,
           wordCount: item.wordCount,
         })
-        if (shouldSyncActive) {
+        if (!saved?.success) throw new Error('The new chapter was created but its text could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addChapter({
             ...created,
             content: item.html,
@@ -873,12 +915,14 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           name: cleanTitle,
         })) as Character
+        rememberCreated(created)
         const fields = extractCharacterFields(item.plainText, item.metadataFields, cleanTitle)
         const updated = (await window.api.characters.update({
           id: created.id,
           ...fields,
         })) as Character | undefined
-        if (shouldSyncActive) {
+        if (!updated?.id) throw new Error('The character fields could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addCharacter(updated || { ...created, ...fields })
         }
         bumpCount('character')
@@ -887,12 +931,14 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           name: cleanTitle,
         })) as Location
+        rememberCreated(created)
         const fields = extractLocationFields(item.plainText, item.metadataFields, cleanTitle)
         const updated = (await window.api.locations.update({
           id: created.id,
           ...fields,
         })) as Location | undefined
-        if (shouldSyncActive) {
+        if (!updated?.id) throw new Error('The location fields could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addLocation(updated || { ...created, ...fields })
         }
         bumpCount('location')
@@ -901,11 +947,13 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           title: cleanTitle,
         })) as Organization
+        rememberCreated(created)
         const updated = (await window.api.organizations.update({
           id: created.id,
           content: item.html,
         })) as Organization | undefined
-        if (shouldSyncActive) {
+        if (!updated?.id) throw new Error('The organization text could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addOrganization(updated || { ...created, content: item.html })
         }
         bumpCount('organization')
@@ -914,11 +962,13 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           title: cleanTitle,
         })) as WorldRule
+        rememberCreated(created)
         const updated = (await window.api.worldRules.update({
           id: created.id,
           content: item.html,
         })) as WorldRule | undefined
-        if (shouldSyncActive) {
+        if (!updated?.id) throw new Error('The world rule text could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addWorldRule(updated || { ...created, content: item.html })
         }
         bumpCount('world_rule')
@@ -927,11 +977,13 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           title: cleanTitle,
         })) as Codex
+        rememberCreated(created)
         const updated = (await window.api.codex.update({
           id: created.id,
           content: item.html,
         })) as Codex | undefined
-        if (shouldSyncActive) {
+        if (!updated?.id) throw new Error('The codex text could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addCodex(updated || { ...created, content: item.html })
         }
         bumpCount('codex')
@@ -940,11 +992,13 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           title: cleanTitle,
         })) as Wiki
+        rememberCreated(created)
         const updated = (await window.api.wiki.update({
           id: created.id,
           content: item.html,
         })) as Wiki | undefined
-        if (shouldSyncActive) {
+        if (!updated?.id) throw new Error('The wiki text could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addWiki(updated || { ...created, content: item.html })
         }
         bumpCount('wiki')
@@ -953,11 +1007,13 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           bookId: targetBookId,
           title: cleanTitle,
         })) as Note
+        rememberCreated(created)
         const updated = (await window.api.notes.update({
           id: created.id,
           content: item.html,
         })) as Note | undefined
-        if (shouldSyncActive) {
+        if (!updated?.id) throw new Error('The note text could not be saved.')
+        if (canUpdateActiveWorkspace()) {
           workspace.addNote(updated || { ...created, content: item.html })
         }
         bumpCount('note')
@@ -971,21 +1027,26 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
           sort_order: verseTimelineSortOrder++,
           notes: fields.notes,
         })) as VerseTimelineEvent
-        if (shouldSyncActive) {
+        rememberCreated(created)
+        if (canUpdateActiveWorkspace()) {
           storyBible.addVerseTimelineEvent(created)
         }
         bumpCount('timeline_event')
+      } else {
+        throw new Error('Unsupported import item kind.')
       }
     } catch (err: any) {
       failed.push({
+        id: item.id,
         title: cleanTitle,
         kind: item.kind,
         error: err?.message || 'Failed to save record.',
+        createdId,
       })
     }
   }
 
-  if (totalImported > 0) {
+  if (totalImported > 0 || createdBook || failed.some(item => item.createdId)) {
     scheduleCloudSync()
   }
 
@@ -996,6 +1057,8 @@ export async function commitImportBatch(options: CommitImportOptions): Promise<C
     importedCounts,
     totalImported,
     failed,
+    canceled: Boolean(options.signal?.aborted),
+    remainingIds: selectedItems.filter(item => !attempted.has(item.id)).map(item => item.id),
   }
 }
 
@@ -1008,5 +1071,28 @@ export function formatImportSummaryToast(result: CommitImportResult): string {
     }
   }
   const summary = parts.length > 0 ? parts.join(', ') : `${result.totalImported} items`
+  if (result.canceled || result.failed.length) {
+    return `${result.canceled ? 'Stopped' : 'Partially imported'}: ${result.totalImported} completed, ${result.failed.length} failed, ${result.remainingIds.length} not started in "${result.bookTitle}". Completed records were kept.`
+  }
   return `Imported ${summary} into "${result.bookTitle}".`
+}
+
+/** Only never-started items can be resumed automatically; failed IPC writes need review. */
+export function getPendingImportCandidates(items: ImportCandidate[], result: CommitImportResult): ImportCandidate[] {
+  const remaining = new Set(result.remainingIds)
+  return items.filter(item => remaining.has(item.id))
+}
+
+export function mergeImportResults(previous: CommitImportResult | null, current: CommitImportResult): CommitImportResult {
+  if (!previous || previous.bookId !== current.bookId) return current
+  const importedCounts = { ...previous.importedCounts }
+  for (const item of IMPORT_ENTITY_KINDS) {
+    const count = current.importedCounts[item.kind]
+    if (count) importedCounts[item.kind] = (importedCounts[item.kind] ?? 0) + count
+  }
+  return {
+    ...current, importedCounts, createdBook: current.createdBook ?? previous.createdBook,
+    totalImported: previous.totalImported + current.totalImported,
+    failed: [...previous.failed, ...current.failed],
+  }
 }

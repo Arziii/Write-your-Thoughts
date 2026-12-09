@@ -2,11 +2,10 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import {
-  Plus, MoreHorizontal, Pencil, Trash2, ChevronDown, Lock, Unlock, GripVertical
+  Plus, MoreHorizontal, Pencil, Trash2, ChevronDown, GripVertical
 } from 'lucide-react'
 import { StoryEntityBadge } from '../ui/StoryIcons'
 import { Droppable, Draggable } from '@hello-pangea/dnd'
-import { syncService } from '../../services/syncService'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useToastStore } from '../../stores/toastStore'
 import { cn } from '../../utils'
@@ -34,6 +33,7 @@ export default function ChapterTree({ book, filterQuery = '' }: ChapterTreeProps
   const [editTitle, setEditTitle] = useState('')
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [isExpanded, setIsExpanded] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
 
   const query = filterQuery.trim().toLowerCase()
   const visibleChapters = query
@@ -43,31 +43,45 @@ export default function ChapterTree({ book, filterQuery = '' }: ChapterTreeProps
   if (query && visibleChapters.length === 0) return null
 
   const expanded = query ? true : isExpanded
+  const trimmedNewTitle = newTitle.trim()
+  const isCreateDuplicate = Boolean(trimmedNewTitle) && chapters.some(
+    ch => ch.title.trim().toLowerCase() === trimmedNewTitle.toLowerCase()
+  )
+  const trimmedEditTitle = editTitle.trim()
+  const isRenameDuplicate = Boolean(trimmedEditTitle) && chapters.some(
+    ch => ch.id !== editChapter?.id && ch.title.trim().toLowerCase() === trimmedEditTitle.toLowerCase()
+  )
 
   const handleCreate = async () => {
-    if (!newTitle.trim()) return
+    if (!trimmedNewTitle || isCreateDuplicate || submitting) return
+    setSubmitting(true)
     try {
-      const chapter = await window.api.chapters.create({ bookId: book.id, title: newTitle.trim() })
+      const chapter = await window.api.chapters.create({ bookId: book.id, title: trimmedNewTitle })
       addChapter(chapter as Chapter)
       openTab((chapter as Chapter).id, 'chapter', (chapter as Chapter).title)
       navigate(`/book/${book.id}/chapter/${(chapter as Chapter).id}`)
-      addToast(`"${newTitle}" created`, 'success')
+      addToast(`"${trimmedNewTitle}" created`, 'success')
       setIsCreateOpen(false)
       setNewTitle('')
     } catch {
       addToast('Failed to create chapter', 'error')
+    } finally {
+      setSubmitting(false)
     }
   }
 
   const handleRename = async () => {
-    if (!editChapter || !editTitle.trim()) return
+    if (!editChapter || !trimmedEditTitle || isRenameDuplicate || submitting) return
+    setSubmitting(true)
     try {
-      const updated = await window.api.chapters.rename({ id: editChapter.id, title: editTitle.trim() })
+      const updated = await window.api.chapters.rename({ id: editChapter.id, title: trimmedEditTitle })
       updateChapter(updated as Chapter)
       addToast('Chapter renamed', 'success')
       setEditChapter(null)
     } catch {
       addToast('Failed to rename chapter', 'error')
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -171,7 +185,6 @@ export default function ChapterTree({ book, filterQuery = '' }: ChapterTreeProps
                             <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
 
                             <div className="flex shrink-0 items-center gap-1 pr-1">
-                              {chapter.cloud_id && <Lock className="h-3 w-3 text-surface-500" />}
                               {chapter.word_count > 0 && (
                                 <span className="text-[10px] font-medium tabular-nums text-surface-500 group-hover:hidden">
                                   {chapter.word_count}w
@@ -250,33 +263,6 @@ export default function ChapterTree({ book, filterQuery = '' }: ChapterTreeProps
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Delete
                   </button>
-                  {ch.cloud_id && (
-                    <>
-                      <div className="my-1 h-px bg-[hsl(var(--studio-edge))]" />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setContextMenu(null); addToast('Checking out chapter...', 'info')
-                          const success = await syncService.lockChapter(ch.cloud_id!)
-                          if (success) addToast('Chapter checked out!', 'success'); else addToast('Failed to check out chapter', 'error')
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] font-medium text-surface-200 transition-colors hover:bg-[hsl(var(--brand-green-bg))]"
-                      >
-                        <Lock className="h-3.5 w-3.5" /> Check Out
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setContextMenu(null); addToast('Checking in chapter...', 'info')
-                          const success = await syncService.unlockChapter(ch.cloud_id!)
-                          if (success) addToast('Chapter checked in!', 'success'); else addToast('Failed to check in chapter', 'error')
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] font-medium text-[hsl(var(--brand-green))] transition-colors hover:bg-[hsl(var(--brand-green-bg))]"
-                      >
-                        <Unlock className="h-3.5 w-3.5" /> Check In
-                      </button>
-                    </>
-                  )}
                 </>
               )
             })()}
@@ -286,19 +272,27 @@ export default function ChapterTree({ book, filterQuery = '' }: ChapterTreeProps
       )}
 
       {/* Create Chapter Modal */}
-      <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} title="New Chapter" size="sm">
+      <Modal isOpen={isCreateOpen} onClose={() => { setIsCreateOpen(false); setNewTitle('') }} title="New Chapter" size="sm">
         <div className="space-y-4">
-          <Input
-            type="text"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Chapter title..."
-            autoFocus
-            onKeyDown={(e) => e.key === 'Enter' && newTitle.trim() && handleCreate()}
-          />
+          <div className="space-y-1.5">
+            <Input
+              type="text"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Chapter title..."
+              autoFocus
+              aria-invalid={isCreateDuplicate || undefined}
+              onKeyDown={(e) => e.key === 'Enter' && trimmedNewTitle && !isCreateDuplicate && void handleCreate()}
+            />
+            {isCreateDuplicate && (
+              <p role="alert" className="text-xs text-danger-500">
+                A chapter named &ldquo;{trimmedNewTitle}&rdquo; already exists.
+              </p>
+            )}
+          </div>
           <div className="flex gap-3">
-            <Button variant="secondary" size="md" className="flex-1" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-            <Button id="create-chapter-submit" variant="primary" size="md" className="flex-1" onClick={handleCreate} disabled={!newTitle.trim()}>Create</Button>
+            <Button variant="secondary" size="md" className="flex-1" onClick={() => { setIsCreateOpen(false); setNewTitle('') }}>Cancel</Button>
+            <Button id="create-chapter-submit" variant="primary" size="md" className="flex-1" onClick={() => void handleCreate()} disabled={!trimmedNewTitle || isCreateDuplicate || submitting}>Create</Button>
           </div>
         </div>
       </Modal>
@@ -306,16 +300,24 @@ export default function ChapterTree({ book, filterQuery = '' }: ChapterTreeProps
       {/* Rename Modal */}
       <Modal isOpen={!!editChapter} onClose={() => setEditChapter(null)} title="Rename Chapter" size="sm">
         <div className="space-y-4">
-          <Input
-            type="text"
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            autoFocus
-            onKeyDown={(e) => e.key === 'Enter' && editTitle.trim() && handleRename()}
-          />
+          <div className="space-y-1.5">
+            <Input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              autoFocus
+              aria-invalid={isRenameDuplicate || undefined}
+              onKeyDown={(e) => e.key === 'Enter' && trimmedEditTitle && !isRenameDuplicate && void handleRename()}
+            />
+            {isRenameDuplicate && (
+              <p role="alert" className="text-xs text-danger-500">
+                A chapter named &ldquo;{trimmedEditTitle}&rdquo; already exists.
+              </p>
+            )}
+          </div>
           <div className="flex gap-3">
             <Button variant="secondary" size="md" className="flex-1" onClick={() => setEditChapter(null)}>Cancel</Button>
-            <Button id="rename-chapter-submit" variant="primary" size="md" className="flex-1" onClick={handleRename} disabled={!editTitle.trim()}>Rename</Button>
+            <Button id="rename-chapter-submit" variant="primary" size="md" className="flex-1" onClick={() => void handleRename()} disabled={!trimmedEditTitle || isRenameDuplicate || submitting}>Rename</Button>
           </div>
         </div>
       </Modal>
@@ -323,11 +325,12 @@ export default function ChapterTree({ book, filterQuery = '' }: ChapterTreeProps
       {/* Delete Confirm */}
       <Modal isOpen={!!deleteChapter} onClose={() => setDeleteChapter(null)} title="Delete Chapter" size="sm">
         <p className="mb-5 text-sm text-surface-400">
-          Delete <strong className="text-surface-100">"{deleteChapter?.title}"</strong>? All version history will also be removed.
+          Permanently delete <strong className="text-surface-100">&ldquo;{deleteChapter?.title}&rdquo;</strong>
+          {deleteChapter ? ` (${deleteChapter.word_count.toLocaleString()} ${deleteChapter.word_count === 1 ? 'word' : 'words'})` : ''}? All version history and comments on this chapter will be lost. This cannot be undone.
         </p>
         <div className="flex gap-3">
           <Button variant="secondary" size="md" className="flex-1" onClick={() => setDeleteChapter(null)}>Cancel</Button>
-          <Button id="confirm-delete-chapter" variant="danger" size="md" className="flex-1" onClick={handleDelete}>Delete</Button>
+          <Button id="confirm-delete-chapter" variant="danger" size="md" className="flex-1" onClick={handleDelete}>Delete Forever</Button>
         </div>
       </Modal>
     </div>

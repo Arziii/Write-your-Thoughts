@@ -9,9 +9,48 @@ Run from `app/`:
 ```bash
 npm run lint        # ESLint (--max-warnings 0)
 npm run typecheck   # tsc --noEmit && tsc -p tsconfig.node.json --noEmit
-npm test            # node --test tests/smoke.test.mjs (54 offline suites)
+npm test            # node --test tests/smoke.test.mjs (88 tests across 5 suites)
 npm run build       # electron-vite build
+node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
+
+## 2026-12-09 — First-Session Workflow, Accessible Story Web & Windows 1.0.0 Qualification (`PA-001` / `PA-006` / `PA-007`)
+
+- Expanded [workspace-backups.test.mjs](../app/tests/workspace-backups.test.mjs) to **8 tests** (`88` total across `5` suites in `npm test`), adding regression checks for:
+  - New Story auto-creating and opening `Chapter 1` (`/book/:id/chapter/:chapterId`) with `openBook` fallback (`Dashboard.tsx`).
+  - Sample World (`The Lanterns of Oakhaven`) passing `continental-realm` + Oakhaven `labelOverrides` while preserving generic `continental-realm` defaults (`sampleWorld.ts`, `ParchmentMapTools.tsx`), plus `World History` naming alignment (`WorkspacePage.tsx`, `VerseTimelineView.tsx`).
+  - Synchronized keyboard-accessible Story Web directory (`#story-web-toggle-list`, `#story-web-accessible-panel`, `aria-live="polite"`, `ArrowUp`/`ArrowDown`/`Home`/`End`, camera focus, neighbor jump, `Open`, `Add Relationship`, `Edit`, and `Escape` handling in `RelationshipGraphView.tsx`).
+- Added and ran `node app/scripts/qualify-windows-beta.mjs` across disposable `userDataA`/`userDataB` directories (`1` book, `60` chapters, `103,680` words, `300` Story Bible records, `3` maps × `150` features, crash recovery, corrupt rollback, `.wyt` cross-profile restore parity, API key scrubbing, and DOCX/Markdown/Print-HTML exports; HTML `printToPDF` stubbed outside Chromium).
+- Packaged `app/dist/Write Your Thoughts Setup 1.0.0.exe` (rebuilt including the Maps toolbar custom dropdown fix; `267,568,946` bytes, SHA-256 `4110BF0AEDC80E24287049472979866728BBA62EB4E74F6B442C2545CE2B94C3`, `latest.yml` version `1.0.0`) via `npm run dist:win`, verified absence of `.env`/`.map`/`sherpa-onnx`, and passed a live 2-session CDP E2E smoke test against the prior `app/dist/win-unpacked/Write Your Thoughts.exe` (`0` security/CSP warnings, `0` exceptions). Full details are in [Release Qualification](RELEASE_QUALIFICATION.md).
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**88 passed, 5 suites, 0 failed/skipped**), and `npm.cmd run build` all passed.
+
+## 2026-12-09 — Local Backups route, first-open writing surface & release-truth pass (PA-008 / PA-009 / PA-013)
+
+- Added [workspace-backups.test.mjs](../app/tests/workspace-backups.test.mjs) to the standard entry point: five tests verify `resolveInitialBookTabs` (first-open Chapter 1 default for books with chapters such as Sample World, saved/cached tab & explicit closed-tab preservation on reopen, empty book handling, and explicit route chapter overrides), dedicated **Local Backups** route separation across `SettingsPage.tsx`, `CloudSyncStatus.tsx`, `Dashboard.tsx`, and `SearchModal.tsx`, and idempotent `#workspace-create-first-chapter` guarding in `EditorView.tsx`.
+- Note: These unit & wiring checks do not replace a fresh live Electron walkthrough or clean-profile `.wyt` restore verification.
+- Reconciled `README.md`, `docs/FEATURES.md`, `docs/modules/DATA_AND_SYNC.md`, and `docs/CHANGELOG.md` against shipped capabilities (qualifying palette-level WCAG AA contrast checks, separating Local Backups from optional Cloud Sync, and reflecting conditional Kokoro WAV export).
+
+## 2026-12-09 — Document import hardening (PA-005)
+
+- Added [import-safety.test.mjs](../app/tests/import-safety.test.mjs) to the standard entry point: twelve tests exercise valid stored/deflated ZIP entries and DOCX paragraphs, false advertised sizes, actual streamed expansion, shared nested ZIP/DOCX budgets, corrupt CRC/metadata/directories, preflight/actual input limits, file/decompression cancellation, PDF page limits/loading-task destruction, document/section limits, encrypted-entry warnings, cancellation between saves, duplicate titles, partial writes and navigation isolation.
+- ZIP/DOCX tests use small synthetic files and real decompression/parser code. XML parsing uses the already installed transitive `@xmldom/xmldom` test adapter. PDF resource/cancellation tests use a controlled PDF.js boundary; they do not verify real PDF layout/extraction quality. Persistence orchestration uses controlled IPC responses, not production data. No dependencies were added.
+- Import cancellation preserves completed records. Failed or unconfirmed writes are excluded from automatic retries, including cases with a created ID, because multi-step creation/content updates can leave a partial record. Review the destination before manually re-importing those items.
+- Limits bound selected bytes, retained expansion, counts and parser phases; they are not a hard cap on total renderer RAM. Synchronous DOM/text transformations can finish before cancellation is observed. Fresh Electron UI, a broad real-document corpus, novel-scale memory/latency and installer tests remain separate verification work.
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**80 passed, 4 suites, 0 failed/skipped**) and `npm.cmd run build` all exited **0** before Batch 4 began.
+
+## 2026-12-09 — Privacy and optional voice availability (PA-003 / PA-004)
+
+- Added [voice-capability.test.mjs](../app/tests/voice-capability.test.mjs) to the standard entry point: five tests cover all runtime/model presence combinations through real main handlers, refusal before creating a download job when no runtime exists, preload/browser bridge parity, rendered WAV controls, and rendered Optional Tools download/removal controls.
+- The runtime-presence fixtures are empty local package markers; no native library was downloaded or loaded. Server-rendered controls use controlled hook state and do not replace a live Electron walkthrough. Actual model download, neural synthesis, ABI compatibility, audio quality and installer acceptance were not exercised. No provider credentials or hosted requests were used.
+- Corrected `types/electron.d.ts` to import the actual preload path, making renderer IPC signatures effective. Typechecking then required explicit workspace entity types/a user-ID guard and the existing LM Studio request's empty headers field.
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` and `npm.cmd run build` all exited **0**. Tests: **68 passed, 3 suites, 0 failed/skipped**. Build retained the existing Browserslist freshness, Harper browser-externalization and mixed static/dynamic import warnings. No dependencies or lockfile changed.
+
+## 2026-12-09 — Save feedback (PA-002 / PA-014)
+
+- Added [save-status.test.mjs](../app/tests/save-status.test.mjs), included by the standard smoke entry point: seven regressions execute the real editor save hook with lifecycle/store/network dependencies mocked, the real map queue with controlled asynchronous writes, and the map toolbar through server rendering.
+- Covers local-only/signed-out/browser saves without explicit cloud calls, connected offline versus synced messages, newer editor edits during writes, retained failed drafts and retry, late sync results after edits/account changes, multiple map flush callers, newest-payload retention after failure, and distinct toolbar status/error states.
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` and `npm.cmd run build` all exited **0**. Tests: **63 passed, 2 suites, 0 failed/skipped**. Build completed with existing Browserslist freshness, Harper browser-externalization and mixed static/dynamic import warnings; no dependency changes were made.
+- Manual follow-up: paint repeatedly and immediately use **Back to Maps**; on a disposable profile inject a failing write and confirm Retry/close behavior. Dependency-mocked hook checks and server-rendered toolbar checks are not a fresh Electron GUI or installer acceptance test. This batch did not repeat the earlier audit's live walkthrough.
 
 ## Verification Guidelines by Area
 
@@ -25,7 +64,19 @@ npm run build       # electron-vite build
 
 ---
 
-## Release Verification Records (`v1.1.0-beta.1`)
+## Release Verification Records (`v1.0.0`)
+
+### 2026-12-08 — Draft-to-Map Offline Island Detection, Preview Zoom/Pan & Touch-Up Tools
+- **Verified** `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (`56/56`), and `npm.cmd run build` from `app/`.
+- Verified `Island Detection` sensitivity (`major`/`standard`/`fine`), compact-island contour fallback, cursor-anchored preview zoom (`100%–800%`) & pan (`drag`, `Space+Drag`, middle/right drag), and interactive preview **Mask Touch-Up** ops (**Shape Fill** connected-dot scanline polygon fill in `+ Land`/`− Erase` modes, **Paint** brush, **Fill** color-bounded flood fill with live hover silhouette preview, adjustable `Tolerance`, `+ Land`/`− Erase` modes, `3×3` seed sampling, ocean-barrier, interior hole-closing, and spill guard, **Erase** brush, `Undo`/`Clear`, `keepMask` retention, and automatic pre-generate retrace) across `mapContourTracer.ts`, `mapDraftAnalyzer.ts`, and `MapDraftImportModal.tsx`.
+
+### 2026-12-07 — Unified Single-Tab Story Wiki (`StoryWikiView`)
+- **Verified** `npm.cmd --prefix app run lint`, `npm.cmd --prefix app run typecheck`, `npm.cmd --prefix app test` (`56/56`), and `npm.cmd --prefix app run build`.
+- **New behavioral suite (Suite 56 in `app/tests/smoke.test.mjs`):** verified `storyWikiModel.ts` aggregates all 6 Story Bible lore types scoped strictly to the active book, extracts thumbnails (`image_url` + `details.artwork`), tags, facts, HTML-stripped excerpts, and resolved cross-links, filters by category/tag/search and sorts A–Z/Recent, and confirmed single-tab Story Studios Wiki wiring in `Sidebar.tsx`, `EditorView.tsx`, and `workspaceStore.ts`.
+
+### 2026-12-07 — Book Recycle Bin (`books.deleted_at`) & Standardized Delete UX
+- **Verified** `npm.cmd --prefix app run lint`, `npm.cmd --prefix app run typecheck`, `npm.cmd --prefix app test` (`55/55`), and `npm.cmd --prefix app run build`.
+- **New behavioral suite (Suite 55 in `app/tests/smoke.test.mjs`):** verified `books:delete` soft-deletes into the Recycle Bin while preserving chapters and disk `map-data` files, `books:getDeleted` returns chapter/word counts, `database:upsertCloudRow` refuses to resurrect a locally trashed book, `books:restore` restores the book + children and re-queues cloud sync, `books:permanentDelete` / `books:emptyTrash` cascade-delete rows and remove disk map files, and renderer destructive UX uses inline `Undo` toasts, type-to-confirm permanent delete modals, and zero native `confirm()` calls in Settings.
 
 ### 2026-12-06 — Pre-Release Audit Fixes (`AUD-001`, `AUD-005`, `AUD-007`, `AUD-008`, `AUD-009`)
 - **Passed** `npm.cmd --prefix app run lint` (exit `0`, `--max-warnings 0`), `npm.cmd --prefix app run typecheck` (exit `0`), `npm.cmd --prefix app test` (`54/54` passing), and `npm.cmd --prefix app run build` (exit `0`).

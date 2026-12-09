@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { activeAudiobookExports } from '../../services/audiobookExport'
-import { KOKORO_VOICES } from '../../../../shared/kokoro'
+import { KOKORO_VOICES, isKokoroReady, kokoroStatusMessage, type KokoroStatus } from '../../../../shared/kokoro'
 import { getManuscriptParagraphs } from '../../services/manuscriptQuestion'
 import { getKokoroApi, getReadingStyle, kokoroPassages, prepareNarration, READING_STYLES, synthesizeKokoro, useReadAloudPreferences, type ReadingStyle } from '../../services/readAloud'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
@@ -22,8 +22,20 @@ export default function AudiobookExport({ chapters, onClose, onBusyChange }: { c
   const [total, setTotal] = useState(0)
   const [done, setDone] = useState(0)
   const [canceling, setCanceling] = useState(false)
+  const [kokoroStatus, setKokoroStatus] = useState<KokoroStatus | null>(null)
+  const [kokoroCheckFailed, setKokoroCheckFailed] = useState(false)
+  const kokoroAvailable = isKokoroReady(kokoroStatus)
   const job = useRef<AbortController | null>(null)
   useEffect(() => () => job.current?.abort(), [])
+  useEffect(() => {
+    let current = true
+    Promise.resolve().then(() => getKokoroApi().status()).then(status => {
+      if (current) setKokoroStatus(status)
+    }).catch(() => {
+      if (current) setKokoroCheckFailed(true)
+    })
+    return () => { current = false }
+  }, [])
 
   const run = async () => {
     if (job.current) return
@@ -45,7 +57,9 @@ export default function AudiobookExport({ chapters, onClose, onBusyChange }: { c
       if (typeof window.api?.export?.audiobookFolder !== 'function' || typeof window.api.export.audiobookChapter !== 'function') {
         throw new Error('Restart Write Your Thoughts to load local audiobook export.')
       }
-      if (!await getKokoroApi().available()) throw new Error('Kokoro voice files are unavailable in this build.')
+      const availability = await getKokoroApi().status()
+      setKokoroStatus(availability)
+      if (!isKokoroReady(availability)) throw new Error(kokoroStatusMessage(availability))
       const { drafts } = useWorkspaceStore.getState()
       const selected = chapters.flatMap((chapter, index) => {
         if (chapterId && chapter.id !== chapterId) return []
@@ -114,7 +128,10 @@ export default function AudiobookExport({ chapters, onClose, onBusyChange }: { c
 
   return (
     <div className="space-y-4 overflow-auto">
-      <p className="text-sm text-surface-300">Creates one WAV file per chapter on this device.{aiEnabled ? ' AI Storytelling uses your local AI server.' : ''} Chapters without body text are skipped.</p>
+      <p className="text-sm text-surface-300">Creates one WAV file per chapter using the optional Kokoro runtime and voice pack. System Voices support read aloud but do not create WAV files.{aiEnabled ? ' AI Storytelling uses your local AI server.' : ''} Chapters without body text are skipped.</p>
+      <p role="status" className="text-sm text-surface-300">
+        {kokoroStatus ? kokoroStatusMessage(kokoroStatus) : kokoroCheckFailed ? 'Could not check Kokoro. Open or restart the desktop app to check availability.' : 'Checking optional Kokoro runtime and voice files…'}
+      </p>
       <label className="block text-sm">Chapters<select className={SELECT} value={chapterId} disabled={busy} onChange={event => setChapterId(event.target.value)}>
         <option value="">Whole book</option>
         {chapters.map(chapter => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}
@@ -133,7 +150,7 @@ export default function AudiobookExport({ chapters, onClose, onBusyChange }: { c
       {progress && <p role="status" className="break-words text-sm text-surface-300">{progress}</p>}
       <div className="flex gap-3">
         <button type="button" className="rounded-lg bg-surface-800 px-4 py-2" onClick={onClose}>Back</button>
-        <button type="button" disabled={busy || !chapters.length} className="rounded-lg bg-accent-600 px-4 py-2 text-white disabled:opacity-50" onClick={run}>Export WAV</button>
+        <button type="button" disabled={busy || !chapters.length || !kokoroAvailable} className="rounded-lg bg-accent-600 px-4 py-2 text-white disabled:opacity-50" onClick={run}>Export WAV</button>
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 import {
-  BoxSelect, Compass, Droplets, Eraser, Hand, Mountain, Paintbrush, PenTool, Pentagon, Route, Ruler, Shapes, Trees, Type, Waves, Warehouse,
+  BoxSelect, Compass, Droplets, Eraser, Hand, Hexagon, Mountain, Paintbrush, PenTool, Pentagon, Route, Ruler, Shapes, Trees, Type, Waves, Warehouse,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '../../../utils'
@@ -14,6 +14,7 @@ interface ToolEntry {
 const toolGroups: ReadonlyArray<ReadonlyArray<ToolEntry>> = [
   [
     { value: '', label: 'Pan and select', shortcut: 'V', Icon: Hand },
+    { value: 'Marquee', label: 'Rectangular marquee', shortcut: 'M', Icon: BoxSelect },
     { value: 'Ruler', label: 'Measure ruler', shortcut: 'R', Icon: Ruler },
   ],
   [
@@ -27,7 +28,7 @@ const toolGroups: ReadonlyArray<ReadonlyArray<ToolEntry>> = [
   [
     { value: 'River', label: 'River', Icon: Droplets },
     { value: 'Route', label: 'Road / route', Icon: Route },
-    { value: 'Border', label: 'Border', Icon: BoxSelect },
+    { value: 'Border', label: 'Border', Icon: Hexagon },
   ],
   [
     { value: 'Mountain', label: 'Mountain stamp', Icon: Mountain },
@@ -40,12 +41,11 @@ const toolGroups: ReadonlyArray<ReadonlyArray<ToolEntry>> = [
 
 interface MapToolRailProps {
   activeTool: string
-  isScattering: boolean
   moving: boolean
   onSelectTool: (value: string) => void
 }
 
-export default function MapToolRail({ activeTool, isScattering, moving, onSelectTool }: MapToolRailProps) {
+export default function MapToolRail({ activeTool, moving, onSelectTool }: MapToolRailProps) {
   return (
     <nav
       aria-label="Map tools"
@@ -55,7 +55,7 @@ export default function MapToolRail({ activeTool, isScattering, moving, onSelect
         <div key={groupIndex} className="flex flex-col items-center gap-1">
           {groupIndex > 0 && <div className="my-1 h-px w-6 bg-[hsl(var(--studio-edge))]" />}
           {group.map(({ value, label, shortcut, Icon }) => {
-            const pressed = (activeTool === value || (value === 'Forest' && isScattering)) && !moving
+            const pressed = activeTool === value && !moving
             const tooltip = shortcut ? `${label} (${shortcut})` : label
             return (
               <button

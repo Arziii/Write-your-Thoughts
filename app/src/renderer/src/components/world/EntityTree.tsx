@@ -44,7 +44,18 @@ export default function EntityTree({
   const [editItem, setEditItem] = useState<{ id: string; title: string } | null>(null)
   const [deleteItem, setDeleteItem] = useState<{ id: string; title: string } | null>(null)
   const [editTitle, setEditTitle] = useState('')
+  const [submitting, setSubmitting] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+
+  const singularLabel = singularTitle || title.slice(0, -1)
+  const trimmedNewTitle = newTitle.trim()
+  const isCreateDuplicate = Boolean(trimmedNewTitle) && items.some(
+    item => item.title.trim().toLowerCase() === trimmedNewTitle.toLowerCase()
+  )
+  const trimmedEditTitle = editTitle.trim()
+  const isRenameDuplicate = Boolean(trimmedEditTitle) && items.some(
+    item => item.id !== editItem?.id && item.title.trim().toLowerCase() === trimmedEditTitle.toLowerCase()
+  )
 
   const query = filterQuery.trim().toLowerCase()
   const visibleItems = query
@@ -62,21 +73,30 @@ export default function EntityTree({
   const totalCount = visibleItems.length + visibleStatic.length
 
   const handleCreate = async () => {
-    if (!newTitle.trim()) return
+    if (!trimmedNewTitle || isCreateDuplicate || submitting) return
+    setSubmitting(true)
     try {
-      await onCreate(newTitle.trim())
+      await onCreate(trimmedNewTitle)
+      setIsExpanded(true)
       setIsCreateOpen(false)
       setNewTitle('')
     } catch (err) {
       console.error('Failed to create entity:', err)
       setIsCreateOpen(false)
+    } finally {
+      setSubmitting(false)
     }
   }
 
   const handleRename = async () => {
-    if (!editItem || !editTitle.trim()) return
-    await onRename(editItem.id, editTitle.trim())
-    setEditItem(null)
+    if (!editItem || !trimmedEditTitle || isRenameDuplicate || submitting) return
+    setSubmitting(true)
+    try {
+      await onRename(editItem.id, trimmedEditTitle)
+      setEditItem(null)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const handleDelete = async () => {
@@ -276,19 +296,27 @@ export default function EntityTree({
       )}
 
       {/* Create Modal */}
-      <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} title={`New ${singularTitle || title.slice(0, -1)}`} size="sm">
+      <Modal isOpen={isCreateOpen} onClose={() => { setIsCreateOpen(false); setNewTitle('') }} title={`New ${singularLabel}`} size="sm">
         <div className="space-y-4">
-          <Input
-            type="text"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Name..."
-            autoFocus
-            onKeyDown={(e) => e.key === 'Enter' && newTitle.trim() && handleCreate()}
-          />
+          <div className="space-y-1.5">
+            <Input
+              type="text"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Name..."
+              autoFocus
+              aria-invalid={isCreateDuplicate || undefined}
+              onKeyDown={(e) => e.key === 'Enter' && trimmedNewTitle && !isCreateDuplicate && void handleCreate()}
+            />
+            {isCreateDuplicate && (
+              <p role="alert" className="text-xs text-danger-500">
+                A {singularLabel.toLowerCase()} named &ldquo;{trimmedNewTitle}&rdquo; already exists.
+              </p>
+            )}
+          </div>
           <div className="flex gap-3">
-            <Button variant="secondary" size="md" className="flex-1" onClick={() => setIsCreateOpen(false)}>Cancel</Button>
-            <Button variant="primary" size="md" className="flex-1" onClick={handleCreate} disabled={!newTitle.trim()}>Create</Button>
+            <Button variant="secondary" size="md" className="flex-1" onClick={() => { setIsCreateOpen(false); setNewTitle('') }}>Cancel</Button>
+            <Button variant="primary" size="md" className="flex-1" onClick={() => void handleCreate()} disabled={!trimmedNewTitle || isCreateDuplicate || submitting}>Create</Button>
           </div>
         </div>
       </Modal>
@@ -296,28 +324,36 @@ export default function EntityTree({
       {/* Rename Modal */}
       <Modal isOpen={!!editItem} onClose={() => setEditItem(null)} title="Rename" size="sm">
         <div className="space-y-4">
-          <Input
-            type="text"
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            autoFocus
-            onKeyDown={(e) => e.key === 'Enter' && editTitle.trim() && handleRename()}
-          />
+          <div className="space-y-1.5">
+            <Input
+              type="text"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              autoFocus
+              aria-invalid={isRenameDuplicate || undefined}
+              onKeyDown={(e) => e.key === 'Enter' && trimmedEditTitle && !isRenameDuplicate && void handleRename()}
+            />
+            {isRenameDuplicate && (
+              <p role="alert" className="text-xs text-danger-500">
+                A {singularLabel.toLowerCase()} named &ldquo;{trimmedEditTitle}&rdquo; already exists.
+              </p>
+            )}
+          </div>
           <div className="flex gap-3">
             <Button variant="secondary" size="md" className="flex-1" onClick={() => setEditItem(null)}>Cancel</Button>
-            <Button variant="primary" size="md" className="flex-1" onClick={handleRename} disabled={!editTitle.trim()}>Rename</Button>
+            <Button variant="primary" size="md" className="flex-1" onClick={() => void handleRename()} disabled={!trimmedEditTitle || isRenameDuplicate || submitting}>Rename</Button>
           </div>
         </div>
       </Modal>
 
       {/* Delete Confirm */}
-      <Modal isOpen={!!deleteItem} onClose={() => setDeleteItem(null)} title="Delete" size="sm">
+      <Modal isOpen={!!deleteItem} onClose={() => setDeleteItem(null)} title={`Delete ${singularLabel}`} size="sm">
         <p className="mb-5 text-sm text-surface-400">
-          Delete <strong className="text-surface-100">"{deleteItem?.title}"</strong>?
+          Permanently delete <strong className="text-surface-100">&ldquo;{deleteItem?.title}&rdquo;</strong>? This cannot be undone.
         </p>
         <div className="flex gap-3">
           <Button variant="secondary" size="md" className="flex-1" onClick={() => setDeleteItem(null)}>Cancel</Button>
-          <Button variant="danger" size="md" className="flex-1" onClick={handleDelete}>Delete</Button>
+          <Button variant="danger" size="md" className="flex-1" onClick={handleDelete}>Delete Forever</Button>
         </div>
       </Modal>
     </div>

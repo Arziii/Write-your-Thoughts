@@ -13,3 +13,5 @@
 | `export`, `kokoro`, `localAI`, `studioImages`, `plugins` | Main-only filesystem, voice, loopback services and partial plugin file support |
 
 For example, `window.api.chapters.getByBook(bookId)` reads chapters and `window.api.chapters.save({ id, content, wordCount })` queues an edit through the desktop handler. Validate user-derived input in main. Keep renderer-facing callbacks removable and test genuine Electron when changing a native capability.
+
+`window.api.kokoro.status()` invokes `kokoro:status` and returns the shared `KokoroStatus` (`runtimeInstalled`, `modelInstalled`). Existing `kokoro.available()` remains compatible and returns true only when both are present. These are prerequisite checks, not a synthesis/ABI test. The browser bridge returns both flags false. `optionalTools.downloadKokoro()` refuses model downloads if the native runtime is absent. Renderer declarations import the actual preload contract from `../../../preload/index` so IPC signatures are checked rather than silently unresolved.

@@ -91,6 +91,16 @@ interface WorkspaceStore {
   openTab: (entityId: string, type: TabType, title: string, searchTarget?: SearchTarget) => void
   searchTarget: SearchTarget | null
   clearSearchTarget: (target: SearchTarget) => void
+  wikiSelection: {
+    kind: 'wiki' | 'character' | 'location' | 'organization' | 'world_rule' | 'codex'
+    id: string
+  } | null
+  setWikiSelection: (
+    selection: {
+      kind: 'wiki' | 'character' | 'location' | 'organization' | 'world_rule' | 'codex'
+      id: string
+    } | null
+  ) => void
   closeTab: (tabId: string) => void
   markTabDirty: (tabId: string, dirty: boolean) => void
 
@@ -156,6 +166,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       activeTabId: null,
       activeChapter: null,
       searchTarget: null,
+      wikiSelection: null,
       selectedText: '',
       focusMode: false,
       mapEditorFocused: false,
@@ -347,6 +358,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   clearSearchTarget: (target) => {
     if (get().searchTarget === target) set({ searchTarget: null })
   },
+  wikiSelection: null,
+  setWikiSelection: (wikiSelection) => set({ wikiSelection }),
   setActiveTabId: (tabId) => set((s) => {
     // Also sync activeChapter for backwards compat
     const isChapter = s.tabs.find(t => t.id === tabId)?.type === 'chapter'
@@ -356,7 +369,32 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
   tabs: [],
   setTabs: (tabs) => set({ tabs }),
   openTab: (entityId, type, title, searchTarget) => {
-    const { tabs, chapters } = get()
+    const { tabs, chapters, currentBook } = get()
+    if (type === 'wiki') {
+      const hubId = currentBook ? `wiki-${currentBook.id}` : 'wiki'
+      const isSpecificArticle = entityId !== hubId && entityId !== 'wiki'
+      const nextWikiSelection = isSpecificArticle
+        ? ({ kind: 'wiki', id: entityId } as const)
+        : get().wikiSelection
+      if (tabs.find((t) => t.id === hubId || t.type === 'wiki')) {
+        const existing = tabs.find((t) => t.id === hubId) ?? tabs.find((t) => t.type === 'wiki')!
+        set({
+          activeTabId: existing.id,
+          searchTarget: searchTarget ?? null,
+          activeChapter: null,
+          wikiSelection: nextWikiSelection,
+        })
+        return
+      }
+      set({
+        tabs: [...tabs, { id: hubId, entityId: hubId, type: 'wiki', title: 'Wiki', isDirty: false }],
+        activeTabId: hubId,
+        searchTarget: searchTarget ?? null,
+        activeChapter: null,
+        wikiSelection: nextWikiSelection,
+      })
+      return
+    }
     if (tabs.find((t) => t.id === entityId)) {
       set({ 
         activeTabId: entityId,

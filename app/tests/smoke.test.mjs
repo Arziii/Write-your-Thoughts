@@ -6,6 +6,10 @@ import { deflateRawSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import './save-status.test.mjs'
+import './voice-capability.test.mjs'
+import './import-safety.test.mjs'
+import './workspace-backups.test.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const appDir = resolve(__dirname, '..')
@@ -55,6 +59,7 @@ let optionalToolsIpcMod
 let referencePagesIpcMod
 let editorIpcMod
 let recoveryDraftMod
+let storyWikiModelMod
 const openedExternalUrls = []
 const openedPaths = []
 let safeStorageAvailable = true
@@ -358,6 +363,13 @@ before(async () => {
       format: 'cjs',
     }),
     esbuild.build({
+      entryPoints: [join(appDir, 'src/renderer/src/components/world/storyWikiModel.ts')],
+      outfile: join(tmpRoot, 'storyWikiModel.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+    }),
+    esbuild.build({
       entryPoints: [join(appDir, 'src/renderer/src/services/sampleWorld.ts')],
       outfile: join(tmpRoot, 'sampleWorld.cjs'),
       bundle: true,
@@ -389,7 +401,7 @@ before(async () => {
     if (request === 'electron') {
       return {
         app: {
-          getVersion: () => '1.1.0-beta.1',
+          getVersion: () => '1.0.0',
           getPath: (name) => (name === 'userData' ? activeUserData : tmpRoot),
           getAppPath: () => appDir,
         },
@@ -419,6 +431,7 @@ before(async () => {
     }
     if (request === './kokoro') {
       return {
+        isSherpaRuntimeInstalled: () => false,
         getUserKokoroDir: () => join(activeUserData, 'kokoro'),
         resetKokoroEngine: () => {},
         resolveKokoroModelDir: () => null,
@@ -478,6 +491,7 @@ before(async () => {
   referencePagesIpcMod = require(join(tmpRoot, 'referencePagesIpc.cjs'))
   editorIpcMod = require(join(tmpRoot, 'editorIpc.cjs'))
   recoveryDraftMod = require(join(tmpRoot, 'recoveryDraft.cjs'))
+  storyWikiModelMod = require(join(tmpRoot, 'storyWikiModel.cjs'))
 })
 
 after(() => {
@@ -2154,6 +2168,9 @@ describe('BETA Smoke Suite', () => {
 
     const mainSrc = readFileSync(join(appDir, 'src/main/index.ts'), 'utf8')
     assert.match(mainSrc, /updater:quitAndInstall/)
+    assert.match(mainSrc, /on\(['"]context-menu['"]/)
+    assert.match(mainSrc, /role:\s*['"]copy['"]/)
+    assert.match(mainSrc, /role:\s*['"]paste['"]/)
   })
 
   it('adds editor crash-recovery journal, strips DOCX w:delText, triggers import sync, and aligns PDF/EPUB export (S3-7 / BL-020 / BL-023 / BL-028)', () => {
@@ -2174,6 +2191,10 @@ describe('BETA Smoke Suite', () => {
 
     const richEditorSrc = readFileSync(join(appDir, 'src/renderer/src/components/editor/RichEditor.tsx'), 'utf8')
     assert.match(richEditorSrc, /spellcheck:\s*!grammarEnabled|spellcheck.*grammarEnabled/)
+    assert.match(richEditorSrc, /EditorContextMenu/)
+    const ctxMenuSrc = readFileSync(join(appDir, 'src/renderer/src/components/editor/EditorContextMenu.tsx'), 'utf8')
+    assert.match(ctxMenuSrc, /editor-context-menu/)
+    assert.match(ctxMenuSrc, /Select All/)
   })
 
   it('enforces WCAG AA dark-mode contrast, Modal ARIA/focus trap, ToastContainer live region, and ConfirmModal (S4-1 / BL-013 / BL-025 / A14)', () => {
@@ -2184,6 +2205,8 @@ describe('BETA Smoke Suite', () => {
     assert.match(modalSrc, /useId/)
     assert.match(modalSrc, /stopPropagation/)
     assert.match(modalSrc, /key\s*===\s*['"]Tab['"]/)
+    assert.match(modalSrc, /onCloseRef/)
+    assert.match(modalSrc, /\}, \[isOpen\]\)/)
 
     const toastSrc = readFileSync(join(appDir, 'src/renderer/src/components/ui/ToastContainer.tsx'), 'utf8')
     assert.match(toastSrc, /aria-live="polite"/)
@@ -2259,7 +2282,7 @@ describe('BETA Smoke Suite', () => {
     assert.match(readAloudSrc, /useAIPreferencesStore|aiEnabled/)
 
     const sidebarSrc = readFileSync(join(appDir, 'src/renderer/src/components/layout/Sidebar.tsx'), 'utf8')
-    assert.match(sidebarSrc, /id="nav-settings-rail"/)
+    assert.match(sidebarSrc, /id="nav-settings"/)
 
     const shelfSrc = readFileSync(join(appDir, 'src/renderer/src/components/dashboard/shelfTypes.ts'), 'utf8')
     assert.match(shelfSrc, /theme:\s*'global'/)
@@ -2401,6 +2424,11 @@ describe('BETA Smoke Suite', () => {
     const wsRows = dbMod.dbAll("SELECT * FROM workspace_state WHERE user_id = 'u-ws'")
     assert.equal(wsRows.length, 1)
     assert.equal(wsRows[0].current_book_id, 'b-cloud')
+
+    // Synthetic non-UUID studio tab IDs (maps-<uuid>, relationships-<uuid>) must be nulled before Postgres UUID upload
+    const syncSrc = readFileSync(join(appDir, 'src/renderer/src/services/syncService.ts'), 'utf8')
+    assert.match(syncSrc, /export function formatWorkspaceStateForCloud/)
+    assert.match(syncSrc, /!UUID_RE\.test\(cloudRow\.current_chapter_id\)/)
   })
 
   it('rolls back both SQLite DB and sidecar assets atomically when .wyt archive restore fails mid-commit (AUD-007)', async () => {
@@ -2525,5 +2553,245 @@ describe('BETA Smoke Suite', () => {
     assert.match(richEditorSrc, /findRecoverableChapterDraft/)
     assert.match(richEditorSrc, /recovery-draft-banner/)
     assert.match(richEditorSrc, /Restore draft/)
+  })
+
+  it('soft-deletes books into the Recycle Bin, restores with chapters and maps intact, and permanently deletes on demand', async () => {
+    activeUserData = join(tmpRoot, 'ud-recycle-bin')
+    await dbMod.initDatabase()
+    const db = dbMod.getDb()
+    db.run("INSERT INTO users (id, email) VALUES ('u-trash', 'trash@example.com')")
+    db.run("INSERT INTO users (id, email) VALUES ('local-guest', 'local@device')")
+    dbMod.saveDb()
+
+    const handlers = new Map()
+    const fakeIpc = { handle: (ch, fn) => handlers.set(ch, fn) }
+    booksIpcMod.registerBookHandlers(fakeIpc)
+    chaptersIpcMod.registerChapterHandlers(fakeIpc)
+    mapsMod.registerMapHandlers(fakeIpc)
+    databaseIpcMod.registerDatabaseHandlers(fakeIpc)
+    const invoke = (ch, ...args) => handlers.get(ch)({}, ...args)
+
+    const bookA = await invoke('books:create', { userId: 'u-trash', title: 'Accidental Delete', genre: 'Fantasy' })
+    const bookB = await invoke('books:create', { userId: 'u-trash', title: 'Second Trash Book', genre: 'Sci-Fi' })
+    const chapA = await invoke('chapters:create', { bookId: bookA.id, title: 'Chapter One' })
+    await invoke('chapters:save', { id: chapA.id, content: '<p>Keep this prose safe.</p>', wordCount: 4 })
+    const mapA = await invoke('maps:create', { bookId: bookA.id, name: 'World Map' })
+    await invoke('maps:saveFeatures', { mapId: mapA.id, payload: JSON.stringify([{ id: 's1', type: 'stamp' }]) })
+    const mapFileA = join(activeUserData, 'map-data', `${mapA.id}.json`)
+    assert.equal(existsSync(mapFileA), true)
+
+    // Soft-delete bookA -> disappears from active books, appears in Recycle Bin, keeps chapters + map file
+    await invoke('books:delete', bookA.id)
+    const activeAfterSoftDelete = await invoke('books:getAll', 'u-trash')
+    assert.equal(activeAfterSoftDelete.some((b) => b.id === bookA.id), false)
+    assert.equal(activeAfterSoftDelete.some((b) => b.id === bookB.id), true)
+    assert.equal(await invoke('books:getById', bookA.id), undefined)
+
+    const deletedRows = await invoke('books:getDeleted', 'u-trash')
+    assert.equal(deletedRows.length, 1)
+    assert.equal(deletedRows[0].id, bookA.id)
+    assert.equal(Number(deletedRows[0].chapter_count), 1)
+    assert.equal(Number(deletedRows[0].word_count), 4)
+    assert.ok(deletedRows[0].deleted_at)
+    assert.equal(existsSync(mapFileA), true, 'Soft-delete must preserve disk-backed map files')
+
+    // Cloud pull must not overwrite or resurrect a locally trashed book
+    const pullRes = await invoke('database:upsertCloudRow', {
+      entityType: 'book',
+      row: {
+        id: bookA.id,
+        user_id: 'u-trash',
+        title: 'Cloud Version',
+        updated_at: '2099-01-01T00:00:00.000Z',
+      },
+    })
+    assert.equal(pullRes.inserted, false)
+
+    // Restore bookA -> returns to active books with chapters & map file intact and re-queues cloud sync
+    const restored = await invoke('books:restore', bookA.id)
+    assert.ok(restored)
+    assert.equal(restored.deleted_at, null)
+    const activeAfterRestore = await invoke('books:getAll', 'u-trash')
+    assert.equal(activeAfterRestore.some((b) => b.id === bookA.id), true)
+    assert.equal((await invoke('books:getDeleted', 'u-trash')).length, 0)
+    const chaptersAfterRestore = await invoke('chapters:getByBook', bookA.id)
+    assert.equal(chaptersAfterRestore.length, 1)
+    assert.equal(chaptersAfterRestore[0].content, '<p>Keep this prose safe.</p>')
+    assert.equal(existsSync(mapFileA), true)
+    const queuedCreates = dbMod.dbAll(
+      "SELECT entity_type, entity_id, operation FROM sync_queue WHERE entity_id IN (?, ?) AND operation = 'create'",
+      [bookA.id, chapA.id]
+    )
+    assert.equal(queuedCreates.length, 2, 'Restore must re-enqueue book and chapters for cloud sync')
+
+    // Soft-delete both books, permanently delete bookA (removes chapter + map file), then emptyTrash for bookB
+    await invoke('books:delete', bookA.id)
+    await invoke('books:delete', bookB.id)
+    assert.equal((await invoke('books:getDeleted', 'u-trash')).length, 2)
+
+    await invoke('books:permanentDelete', bookA.id)
+    assert.equal(existsSync(mapFileA), false, 'Permanent delete must remove disk map-data files')
+    assert.equal(dbMod.dbGet('SELECT id FROM books WHERE id = ?', [bookA.id]), undefined)
+    assert.equal(dbMod.dbAll('SELECT id FROM chapters WHERE book_id = ?', [bookA.id]).length, 0)
+
+    const emptyRes = await invoke('books:emptyTrash', 'u-trash')
+    assert.deepEqual(emptyRes, { success: true, deletedCount: 1 })
+    assert.equal((await invoke('books:getDeleted', 'u-trash')).length, 0)
+
+    // Verify standardized destructive-action UX (Undo toast, type-to-confirm, no native confirm() in Settings)
+    const settingsSrc = readFileSync(join(appDir, 'src/renderer/src/pages/settings/SettingsPage.tsx'), 'utf8')
+    const dashboardSrc = readFileSync(join(appDir, 'src/renderer/src/pages/workspace/Dashboard.tsx'), 'utf8')
+    const sidebarSrc = readFileSync(join(appDir, 'src/renderer/src/components/layout/Sidebar.tsx'), 'utf8')
+    assert.equal(/\bconfirm\(/.test(settingsSrc), false, 'SettingsPage must use styled ConfirmModal instead of native confirm()')
+    assert.match(settingsSrc, /permanentDeleteConfirmText/)
+    assert.match(settingsSrc, /emptyTrashConfirmText/)
+    assert.match(dashboardSrc, /label:\s*'Undo'/)
+    assert.match(sidebarSrc, /label:\s*'Undo'/)
+  })
+
+  it('aggregates all Story Bible lore into the single-tab Story Wiki hub with filtering, tags, thumbnails, and Studio routing', () => {
+    const entries = storyWikiModelMod.buildStoryWikiEntries({
+      bookId: 'book-1',
+      wiki: [
+        {
+          id: 'w1',
+          book_id: 'book-1',
+          title: 'The Shattering',
+          content: '<p>A cataclysm that split the <strong>eastern</strong> sea.</p>',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-05T00:00:00Z',
+        },
+        {
+          id: 'w-other',
+          book_id: 'book-2',
+          title: 'Foreign Book Article',
+          content: '<p>Should be excluded</p>',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-05T00:00:00Z',
+        },
+      ],
+      characters: [
+        {
+          id: 'c1',
+          book_id: 'book-1',
+          name: 'Lyra Vance',
+          nickname: 'The Navigator',
+          age: '28',
+          gender: 'Female',
+          appearance: 'Silver cloak',
+          personality: 'Resolute cartographer',
+          goals: 'Chart the sunken archipelago',
+          relationships: '',
+          notes: '',
+          image_url: 'data:image/png;base64,AAAA',
+          created_at: '2026-01-02T00:00:00Z',
+          updated_at: '2026-01-06T00:00:00Z',
+        },
+      ],
+      locations: [
+        {
+          id: 'l1',
+          book_id: 'book-1',
+          name: 'Oakhaven',
+          description: 'Misty cliffside port.',
+          culture: 'Guild-run maritime republic',
+          history: '',
+          notes: '',
+          created_at: '2026-01-02T00:00:00Z',
+          updated_at: '2026-01-03T00:00:00Z',
+        },
+      ],
+      organizations: [
+        {
+          id: 'o1',
+          book_id: 'book-1',
+          title: 'Cartographers Guild',
+          content: '<p>Keepers of sea charts.</p>',
+          created_at: '2026-01-02T00:00:00Z',
+          updated_at: '2026-01-04T00:00:00Z',
+        },
+      ],
+      worldRules: [
+        {
+          id: 'r1',
+          book_id: 'book-1',
+          title: 'Tidebinding',
+          content: '<p>Requires lunar salt.</p>',
+          created_at: '2026-01-02T00:00:00Z',
+          updated_at: '2026-01-02T00:00:00Z',
+        },
+      ],
+      codex: [
+        {
+          id: 'x1',
+          book_id: 'book-1',
+          title: 'Astrolabe of Dawn',
+          content: '<p>Ancient brass instrument.</p>',
+          created_at: '2026-01-02T00:00:00Z',
+          updated_at: '2026-01-07T00:00:00Z',
+        },
+      ],
+      chapters: [{ id: 'ch1', book_id: 'book-1', title: 'Chapter 1' }],
+      notes: [],
+      referenceDetailsByKey: {
+        'wiki:w1': {
+          fields: { Summary: 'The great coastal cataclysm.', Tags: 'History, Cataclysm' },
+          links: [{ id: 'c1', type: 'character', role: 'Related' }],
+          artwork: 'data:image/webp;base64,BBBB',
+        },
+        'codex:x1': {
+          fields: { Category: 'Relic', Summary: 'Navigates storms.' },
+          links: [],
+        },
+      },
+    })
+
+    assert.equal(entries.length, 6, 'Should include all 6 lore types for book-1 and exclude book-2')
+    const counts = storyWikiModelMod.countStoryWikiByCategory(entries)
+    assert.deepEqual(counts, {
+      all: 6,
+      wiki: 1,
+      character: 1,
+      location: 1,
+      organization: 1,
+      world_rule: 1,
+      codex: 1,
+    })
+
+    const wikiCard = entries.find((e) => e.id === 'w1')
+    assert.equal(wikiCard.thumbnail, 'data:image/webp;base64,BBBB')
+    assert.deepEqual(wikiCard.tags, ['History', 'Cataclysm'])
+    assert.equal(wikiCard.links.length, 1)
+    assert.equal(wikiCard.links[0].title, 'Lyra Vance')
+
+    const byTag = storyWikiModelMod.filterStoryWikiEntries(entries, {
+      query: '',
+      category: 'all',
+      tag: 'cataclysm',
+      sort: 'updated',
+    })
+    assert.equal(byTag.length, 1)
+    assert.equal(byTag[0].id, 'w1')
+
+    const alpha = storyWikiModelMod.filterStoryWikiEntries(entries, {
+      query: '',
+      category: 'all',
+      tag: null,
+      sort: 'alpha',
+    })
+    assert.equal(alpha[0].title, 'Astrolabe of Dawn')
+
+    // Verify single-tab Story Wiki wiring in Sidebar, EditorView, and workspaceStore
+    const sidebarSrc = readFileSync(join(appDir, 'src/renderer/src/components/layout/Sidebar.tsx'), 'utf8')
+    const editorViewSrc = readFileSync(join(appDir, 'src/renderer/src/pages/workspace/EditorView.tsx'), 'utf8')
+    const storeSrc = readFileSync(join(appDir, 'src/renderer/src/stores/workspaceStore.ts'), 'utf8')
+    assert.match(sidebarSrc, /openBookTab\(`wiki-\$\{currentBook\.id\}`, 'wiki', 'Wiki'\)/)
+    assert.doesNotMatch(sidebarSrc, /<EntityTree[\s\S]*?title="Wiki"/)
+    assert.match(editorViewSrc, /StoryWikiView/)
+    assert.match(editorViewSrc, /NoteEditor/)
+    assert.match(storeSrc, /wikiSelection/)
+    const noteEditorSrc = readFileSync(join(appDir, 'src/renderer/src/components/world/NoteEditor.tsx'), 'utf8')
+    assert.match(noteEditorSrc, /Start writing your note/)
+    assert.match(noteEditorSrc, /Add tag/)
   })
 })

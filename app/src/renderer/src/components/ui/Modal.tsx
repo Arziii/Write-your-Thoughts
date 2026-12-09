@@ -21,8 +21,12 @@ export default function Modal({ isOpen, onClose, closeDisabled = false, title, c
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const closeDisabledRef = useRef(closeDisabled)
+  closeDisabledRef.current = closeDisabled
 
-  // Save triggering focus, move focus into modal, trap Tab, and restore focus on close
+  // Save triggering focus, move focus into modal, trap Tab, and restore focus ONLY when isOpen transitions
   useEffect(() => {
     if (!isOpen) return
     previousFocusRef.current = document.activeElement as HTMLElement | null
@@ -42,9 +46,9 @@ export default function Modal({ isOpen, onClose, closeDisabled = false, title, c
 
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (!closeDisabled) {
+        if (!closeDisabledRef.current) {
           e.stopPropagation()
-          onClose()
+          onCloseRef.current()
         }
         return
       }
@@ -79,7 +83,7 @@ export default function Modal({ isOpen, onClose, closeDisabled = false, title, c
         prev.focus()
       }
     }
-  }, [isOpen, onClose, closeDisabled])
+  }, [isOpen])
 
   if (!isOpen) return null
 

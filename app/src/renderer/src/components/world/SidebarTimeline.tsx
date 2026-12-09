@@ -7,7 +7,23 @@ import { useAIPreferencesStore } from '../../stores/aiPreferencesStore'
 import { analyzeTimeline, makeTimelineInput, timelineInputKey } from '../../services/timelineAnalysis'
 import { getAIConfigurationError } from '../../services/ai/configuration'
 import { useToastStore } from '../../stores/toastStore'
+import Modal from '../ui/Modal'
+import { Button } from '../ui/primitives'
 import type { TimelineEvent } from '../../types'
+
+function formatLocalIsoDate(date = new Date()): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function parseLocalIsoDate(raw: string): Date | null {
+  const match = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  const parsed = new Date(raw)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
 
 const analyzingBooks = new Set<string>()
 
@@ -102,13 +118,15 @@ export default function SidebarTimeline() {
 
   const calculateDate = (storyDay: number) => {
     if (!timelineSettings?.start_date_string) return `Day ${storyDay}`
-    try {
-      const date = new Date(timelineSettings.start_date_string)
-      date.setDate(date.getDate() + (storyDay - 1))
-      return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    } catch {
-      return `Day ${storyDay}`
-    }
+    const base = parseLocalIsoDate(timelineSettings.start_date_string)
+    if (!base) return `Day ${storyDay}`
+    base.setDate(base.getDate() + (storyDay - 1))
+    return base.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  }
+
+  const openFirstDayModal = () => {
+    setFirstDayInput(timelineSettings?.start_date_string || formatLocalIsoDate())
+    setShowFirstDayModal(true)
   }
 
   return (
@@ -142,12 +160,25 @@ export default function SidebarTimeline() {
 
         <button
           type="button"
-          onClick={() => setShowFirstDayModal(true)}
+          onClick={openFirstDayModal}
           className="flex w-full items-center justify-center gap-1.5 bg-[hsl(var(--studio-paper)/0.6)] hover:bg-surface-850 text-surface-300 border border-[hsl(var(--studio-edge))] py-1.5 rounded-lg text-xs font-medium transition-colors"
         >
           <Calendar className="w-3.5 h-3.5 text-surface-400" />
           {timelineSettings?.start_date_string ? 'Change First Day' : 'Set First Day'}
         </button>
+
+        {timelineSettings?.start_date_string && (() => {
+          const parsed = parseLocalIsoDate(timelineSettings.start_date_string)
+          const formatted = parsed
+            ? parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+            : timelineSettings.start_date_string
+          return (
+            <div className="flex items-center justify-between rounded-md border border-[hsl(var(--brand-green)/0.3)] bg-[hsl(var(--brand-green-bg)/0.45)] px-2.5 py-1 text-[11px] text-surface-200">
+              <span className="font-semibold text-[hsl(var(--brand-green))]">Day 1</span>
+              <span className="font-medium tabular-nums">{formatted}</span>
+            </div>
+          )
+        })()}
       </div>
 
       {analysisError?.bookId === currentBook?.id && analysisError && (
@@ -163,58 +194,65 @@ export default function SidebarTimeline() {
           </div>
         ) : (
           <div className="relative border-l border-[hsl(var(--studio-edge))] ml-2 space-y-5">
-            {sortedEvents.map((event) => (
-              <div key={event.id} className="relative pl-4">
-                <div className="absolute w-2.5 h-2.5 rounded-full bg-[hsl(var(--brand-green))] ring-2 ring-[hsl(var(--studio-paper))] -left-[5px] top-1"></div>
-                <div>
-                  <div className="text-[10px] font-bold text-[hsl(var(--brand-green))] uppercase tracking-wider mb-0.5">
-                    {calculateDate(event.story_day ?? 1)} (Day {event.story_day ?? 1})
-                  </div>
-                  <div className="text-sm font-medium text-surface-100 leading-snug mb-1">
-                    {event.title}
-                  </div>
-                  {event.description && (
-                    <div className="text-xs text-surface-400 leading-relaxed italic">
-                      {event.description}
+            {sortedEvents.map((event) => {
+              const storyDay = event.story_day ?? 1
+              return (
+                <div key={event.id} className="relative pl-4">
+                  <div className="absolute -left-[5px] top-1 h-2.5 w-2.5 rounded-full bg-[hsl(var(--brand-green))] ring-2 ring-[hsl(var(--studio-paper))]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!currentBook) return
+                      openBookTab(`calendar-${currentBook.id}`, 'timeline', 'Calendar')
+                    }}
+                    className="block w-full rounded-md text-left transition-colors hover:bg-surface-850/60"
+                  >
+                    <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-[hsl(var(--brand-green))]">
+                      {calculateDate(storyDay)}{storyDay >= 1 ? ` (Day ${storyDay})` : ''}
                     </div>
-                  )}
+                    <div className="mb-1 text-sm font-medium leading-snug text-surface-100">
+                      {event.title}
+                    </div>
+                    {event.description && (
+                      <div className="line-clamp-3 text-xs italic leading-relaxed text-surface-400">
+                        {event.description}
+                      </div>
+                    )}
+                  </button>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>
 
-      {/* Modal */}
-      {showFirstDayModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-surface-900 border border-surface-800 rounded-lg p-5 max-w-sm w-full">
-            <h2 className="text-lg font-bold text-surface-100 mb-2">Set First Day</h2>
-            <p className="text-xs text-surface-400 mb-4">Pick the real-world date for "Day 1".</p>
-            <input 
-              type="date" 
-              value={firstDayInput}
-              onChange={(e) => setFirstDayInput(e.target.value)}
-              className="w-full bg-surface-950 border border-surface-700 rounded px-3 py-2 text-surface-100 text-sm mb-4 focus:outline-none focus:border-accent-500"
-            />
-            <div className="flex justify-end gap-2">
-              <button 
-                onClick={() => setShowFirstDayModal(false)}
-                className="px-3 py-1.5 rounded text-xs text-surface-300 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleSaveFirstDay}
-                disabled={!firstDayInput}
-                className="px-3 py-1.5 rounded bg-accent-600 hover:bg-accent-500 text-white text-xs font-medium disabled:opacity-50"
-              >
-                Save
-              </button>
-            </div>
+      <Modal
+        isOpen={showFirstDayModal}
+        onClose={() => setShowFirstDayModal(false)}
+        title="Set First Day"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-surface-400">
+            Pick the real-world date for &ldquo;Day 1&rdquo; of your story timeline.
+          </p>
+          <input
+            type="date"
+            value={firstDayInput}
+            onChange={(e) => setFirstDayInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && firstDayInput && void handleSaveFirstDay()}
+            className="w-full rounded-[var(--theme-radius-sm)] border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] px-3 py-2 text-sm text-surface-100 focus:border-[hsl(var(--brand-green))] focus:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setShowFirstDayModal(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => void handleSaveFirstDay()} disabled={!firstDayInput}>
+              Save
+            </Button>
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   )
 }

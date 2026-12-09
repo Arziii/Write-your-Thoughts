@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  Archive,
   BookOpen,
   Check,
   ChevronRight,
@@ -17,7 +18,6 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react'
-import LogoImage from '../../assets/Logo.ico'
 import { useUserStore } from '../../stores/userStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useThemeStore } from '../../stores/themeStore'
@@ -60,7 +60,7 @@ function todayKey() {
 }
 
 export default function Dashboard() {
-  const { user, localUser } = useUserStore()
+  const { user, localUser, isGuest } = useUserStore()
   const {
     activeThemeId: activeWorkspaceThemeId,
     mode: workspaceThemeMode,
@@ -253,21 +253,29 @@ export default function Dashboard() {
     if (!user || !title.trim()) return
     setIsCreating(true)
     try {
-      const book = await window.api.books.create({
+      const book = (await window.api.books.create({
         userId: user.id,
         title: title.trim(),
         authorName: newBookAuthor.trim(),
         genre,
         description,
-      })
-      addBook(book as Book)
+      })) as Book
+      addBook(book)
       addToast(`"${title}" created!`, 'success')
       setIsCreateOpen(false)
       setTitle('')
       setNewBookAuthor('')
       setGenre('')
       setDescription('')
-      openBook(book as Book)
+      try {
+        const firstChapter = (await window.api.chapters.create({
+          bookId: book.id,
+          title: 'Chapter 1',
+        })) as { id: string }
+        navigate(`/book/${book.id}/chapter/${firstChapter.id}`)
+      } catch {
+        openBook(book)
+      }
     } catch {
       addToast('Failed to create book', 'error')
     } finally {
@@ -411,7 +419,25 @@ export default function Dashboard() {
     await window.api.books.delete(target.id)
     removeBook(target.id)
     setSelectedBookId(null)
-    addToast(`Deleted "${target.title}"`, 'info')
+    addToast(`Moved "${target.title}" to Recycle Bin`, 'info', 7000, {
+      label: 'Undo',
+      onClick: async () => {
+        try {
+          const restored = await window.api.books.restore(target.id)
+          if (!restored || !user?.id) return
+          const refreshed = (await window.api.books.getAll(user.id)) as Book[]
+          setBooks(refreshed || [])
+          addToast(`Restored "${target.title}"`, 'success')
+          if (!isGuest && navigator.onLine) {
+            import('../../services/syncService').then(({ syncService }) => {
+              syncService.processSyncQueue().catch((e) => console.error('Cloud sync after undo failed', e))
+            })
+          }
+        } catch {
+          addToast(`Could not restore "${target.title}"`, 'error')
+        }
+      },
+    })
   }
 
   const goalPct = Math.round((dailyProgress / dailyGoal) * 100)
@@ -446,40 +472,18 @@ export default function Dashboard() {
         />
 
         {/* Main Content */}
-        <div className="theme-dashboard-content relative z-10 mx-auto max-w-[1160px] space-y-4 px-6 pb-32 pt-6 sm:px-8">
-        {/* Clean Branded Studio Masthead */}
-        <div className="flex items-center justify-between gap-3 px-1">
-          <div
-            className={cn(
-              'flex items-center gap-2.5 transition-all',
-              hasCustomCover &&
-                'rounded-xl border border-[hsl(var(--studio-edge)/0.7)] bg-[hsl(var(--studio-paper)/0.84)] px-3 py-1.5 shadow-sm backdrop-blur-md'
-            )}
-          >
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] shadow-sm">
-              <img src={LogoImage} alt="Write Your Thoughts" className="h-4.5 w-4.5 object-contain" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="font-serif text-base font-bold tracking-tight text-surface-100">
-                Write Your Thoughts
-              </span>
-              <span aria-hidden="true" className="text-xs text-surface-500">·</span>
-              <span className="text-xs font-medium text-surface-400">Studio Library</span>
-            </div>
-          </div>
-        </div>
-
+        <div className="theme-dashboard-content relative z-10 mx-auto max-w-[1160px] space-y-3 px-6 pb-32 pt-3 sm:px-8">
         {/* Compact Top Studio Bar */}
-        <header className="relative flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper)/0.95)] px-5 py-3.5 shadow-sm backdrop-blur-md">
+        <header className="relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper)/0.95)] px-4 py-2.5 shadow-sm backdrop-blur-md">
           <ThemeFrameOverlay variant="card" />
           {/* Author Greeting */}
-          <div className="flex min-w-0 items-center gap-3.5">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => navigate('/settings', { state: { category: 'profile' } })}
               title="Edit profile & background in Settings"
               aria-label="Edit profile picture in Settings"
-              className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[hsl(var(--brand-green))] bg-[hsl(var(--brand-green-bg))] shadow-sm transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--brand-green))]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[hsl(var(--brand-green))] bg-[hsl(var(--brand-green-bg))] shadow-sm transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--brand-green))]"
             >
               {localUser?.avatar_url ? (
                 <img src={localUser.avatar_url} alt="Profile" className="h-full w-full object-cover" />
@@ -573,6 +577,16 @@ export default function Dashboard() {
           {/* Primary Library Actions */}
           <div className="flex flex-wrap items-center gap-2">
             <Button
+              id="dashboard-local-backups"
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate('/settings', { state: { category: 'backups' } })}
+              title="Export or restore a portable .wyt workspace backup"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Backups
+            </Button>
+            <Button
               id="dashboard-import-book"
               variant="secondary"
               size="sm"
@@ -609,222 +623,217 @@ export default function Dashboard() {
           </div>
         </header>
 
-        {/* Bookcase Customization & Filter Toolbar */}
-        <div
-          className={cn(
-            'relative flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper)/0.92)] px-4 py-2.5 shadow-sm backdrop-blur-md',
-            showShelfMenu ? 'z-30' : 'z-10'
-          )}
-        >
-          {/* Left: Filter & Add Shelf */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter shelves by title or genre…"
-                aria-label="Filter books on shelves"
-                className="h-8 w-56 rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] pl-8 pr-7 text-xs text-surface-100 placeholder:text-surface-500 focus:border-[hsl(var(--brand-green))] focus:outline-none sm:w-64"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Clear filter"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-surface-500 hover:text-surface-200"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            {isAddingShelf ? (
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={newShelfName}
-                  onChange={(e) => setNewShelfName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleAddShelf()
-                    if (e.key === 'Escape') {
-                      setIsAddingShelf(false)
-                      setNewShelfName('')
-                    }
-                  }}
-                  placeholder="Shelf name…"
-                  aria-label="New shelf name"
-                  autoFocus
-                  className="h-8 w-40 rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] px-2.5 text-xs text-surface-100 focus:border-[hsl(var(--brand-green))] focus:outline-none"
-                />
-                <Button
-                  variant="primary"
-                  size="xs"
-                  onClick={handleAddShelf}
-                  disabled={!newShelfName.trim()}
-                >
-                  Add
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => {
-                    setIsAddingShelf(false)
-                    setNewShelfName('')
-                  }}
-                >
-                  Cancel
-                </Button>
-              </div>
-            ) : (
-              <Button variant="secondary" size="sm" onClick={() => setIsAddingShelf(true)}>
-                <Plus className="h-3.5 w-3.5" />
-                New Shelf
-              </Button>
-            )}
-          </div>
-
-          {/* Right: 3-Dots Bookcase Display & Theme Menu */}
-          <div className="flex items-center">
-            <div ref={shelfMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setShowShelfMenu((prev) => !prev)}
-                aria-label="Bookcase options"
-                aria-haspopup="menu"
-                aria-expanded={showShelfMenu}
-                title={`Display: ${shelfState.viewMode === 'covers' ? 'Covers' : 'Spines'} • Theme: ${activeTheme.label}`}
-                className={cn(
-                  'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] text-surface-300 transition-colors hover:bg-surface-850 hover:text-surface-100',
-                  showShelfMenu && 'border-[hsl(var(--brand-green))] text-[hsl(var(--brand-green))]'
-                )}
-              >
-                <MoreVertical className="h-4 w-4" />
-              </button>
-
-              {showShelfMenu && (
-                <div
-                  role="menu"
-                  aria-label="Bookcase options"
-                  className="absolute right-0 top-[calc(100%+6px)] z-30 w-56 overflow-hidden rounded-xl border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-1.5 shadow-xl"
-                >
-                  <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                    Display Mode
-                  </div>
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={shelfState.viewMode === 'covers'}
-                    onClick={() => {
-                      handleViewModeChange('covers')
-                      setShowShelfMenu(false)
-                    }}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors',
-                      shelfState.viewMode === 'covers'
-                        ? 'bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
-                        : 'text-surface-200 hover:bg-surface-850'
-                    )}
-                  >
-                    <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                    <span className="flex-1">Covers</span>
-                    {shelfState.viewMode === 'covers' && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={shelfState.viewMode === 'spines'}
-                    onClick={() => {
-                      handleViewModeChange('spines')
-                      setShowShelfMenu(false)
-                    }}
-                    className={cn(
-                      'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors',
-                      shelfState.viewMode === 'spines'
-                        ? 'bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
-                        : 'text-surface-200 hover:bg-surface-850'
-                    )}
-                  >
-                    <Library className="h-3.5 w-3.5 shrink-0" />
-                    <span className="flex-1">Spines</span>
-                    {shelfState.viewMode === 'spines' && <Check className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
-
-                  <div className="my-1 border-t border-[hsl(var(--studio-edge))]" />
-
-                  <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-surface-400">
-                    Shelf Theme
-                  </div>
-                  {SHELF_THEME_ORDER.map((themeId, idx) => {
-                    const cfg = SHELF_THEMES[themeId]
-                    const active = shelfState.theme === themeId
-                    const isGlobal = themeId === 'global'
-                    return (
-                      <div key={themeId}>
-                        <button
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          onClick={() => {
-                            handleThemeChange(themeId)
-                            setShowShelfMenu(false)
-                          }}
-                          className={cn(
-                            'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors',
-                            active
-                              ? 'bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
-                              : 'text-surface-200 hover:bg-surface-850'
-                          )}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="h-3.5 w-3.5 shrink-0 rounded-full border"
-                            style={{ background: cfg.swatch, borderColor: cfg.swatchBorder }}
-                          />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate">{cfg.label}</span>
-                            {isGlobal && activeWorkspaceTheme && (
-                              <span className="block truncate text-[10px] font-normal text-surface-400">
-                                {activeWorkspaceTheme.name} · {effectiveWorkspaceMode === 'dark' ? 'Dark' : 'Light'}
-                              </span>
-                            )}
-                          </span>
-                          {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-                        </button>
-                        {idx === 0 && (
-                          <div className="my-1 border-t border-[hsl(var(--studio-edge))]" />
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
         {/* Full Interactive Bookcase */}
         <div
-          className="bookshelf-frame relative z-20 rounded-2xl border p-3 sm:p-4 transition-all duration-200"
+          className="bookshelf-frame relative z-20 rounded-2xl border p-2.5 sm:p-3 transition-all duration-200"
           style={activeTheme.frameStyle}
         >
           <div
             data-global-shelf={shelfState.theme === 'global' ? 'true' : undefined}
             className={cn(
-              'bookshelf-backwall relative space-y-6 rounded-xl p-4 sm:p-6 overflow-visible',
+              'bookshelf-backwall relative space-y-4 rounded-xl px-4 py-3.5 sm:px-5 sm:py-4 overflow-visible',
               shelfState.theme === 'slate' && 'backdrop-blur-md'
             )}
             style={activeTheme.backwallStyle}
           >
             {shelfState.theme === 'global' && (
-              <>
-                <ThemeFrameOverlay variant="viewport" className="bookshelf-theme-frame" />
-                <div className="pointer-events-none flex justify-center -mb-3">
-                  <ThemeMiniFlourish className="theme-mini-flourish-center !w-44 opacity-80" />
-                </div>
-              </>
+              <ThemeFrameOverlay variant="viewport" className="bookshelf-theme-frame" />
             )}
+
+            {/* Integrated Bookcase Controls (Filter, + New Shelf, View & Theme Menu) */}
+            <div
+              className={cn(
+                'relative flex flex-wrap items-center justify-between gap-2.5 border-b border-[hsl(var(--studio-edge)/0.45)] pb-3',
+                showShelfMenu ? 'z-50' : 'z-20'
+              )}
+            >
+              {/* Left: Filter & Add Shelf */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter shelves by title or genre…"
+                    aria-label="Filter books on shelves"
+                    className="h-8 w-52 rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] pl-8 pr-7 text-xs text-surface-100 placeholder:text-surface-500 focus:border-[hsl(var(--brand-green))] focus:outline-none sm:w-64"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear filter"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-surface-500 hover:text-surface-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {isAddingShelf ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={newShelfName}
+                      onChange={(e) => setNewShelfName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleAddShelf()
+                        if (e.key === 'Escape') {
+                          setIsAddingShelf(false)
+                          setNewShelfName('')
+                        }
+                      }}
+                      placeholder="Shelf name…"
+                      aria-label="New shelf name"
+                      autoFocus
+                      className="h-8 w-40 rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] px-2.5 text-xs text-surface-100 focus:border-[hsl(var(--brand-green))] focus:outline-none"
+                    />
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      onClick={handleAddShelf}
+                      disabled={!newShelfName.trim()}
+                    >
+                      Add
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => {
+                        setIsAddingShelf(false)
+                        setNewShelfName('')
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => setIsAddingShelf(true)}>
+                    <Plus className="h-3.5 w-3.5" />
+                    New Shelf
+                  </Button>
+                )}
+              </div>
+
+              {/* Right: 3-Dots Bookcase Display & Theme Menu */}
+              <div className="flex items-center">
+                <div ref={shelfMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowShelfMenu((prev) => !prev)}
+                    aria-label="Bookcase options"
+                    aria-haspopup="menu"
+                    aria-expanded={showShelfMenu}
+                    title={`Display: ${shelfState.viewMode === 'covers' ? 'Covers' : 'Spines'} • Theme: ${activeTheme.label}`}
+                    className={cn(
+                      'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] text-surface-300 transition-colors hover:bg-surface-850 hover:text-surface-100',
+                      showShelfMenu && 'border-[hsl(var(--brand-green))] text-[hsl(var(--brand-green))]'
+                    )}
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </button>
+
+                  {showShelfMenu && (
+                    <div
+                      role="menu"
+                      aria-label="Bookcase options"
+                      className="absolute right-0 top-[calc(100%+6px)] z-50 w-56 overflow-hidden rounded-xl border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-1.5 shadow-xl"
+                    >
+                      <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                        Display Mode
+                      </div>
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={shelfState.viewMode === 'covers'}
+                        onClick={() => {
+                          handleViewModeChange('covers')
+                          setShowShelfMenu(false)
+                        }}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors',
+                          shelfState.viewMode === 'covers'
+                            ? 'bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
+                            : 'text-surface-200 hover:bg-surface-850'
+                        )}
+                      >
+                        <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                        <span className="flex-1">Covers</span>
+                        {shelfState.viewMode === 'covers' && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={shelfState.viewMode === 'spines'}
+                        onClick={() => {
+                          handleViewModeChange('spines')
+                          setShowShelfMenu(false)
+                        }}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors',
+                          shelfState.viewMode === 'spines'
+                            ? 'bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
+                            : 'text-surface-200 hover:bg-surface-850'
+                        )}
+                      >
+                        <Library className="h-3.5 w-3.5 shrink-0" />
+                        <span className="flex-1">Spines</span>
+                        {shelfState.viewMode === 'spines' && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+
+                      <div className="my-1 border-t border-[hsl(var(--studio-edge))]" />
+
+                      <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-surface-400">
+                        Shelf Theme
+                      </div>
+                      {SHELF_THEME_ORDER.map((themeId, idx) => {
+                        const cfg = SHELF_THEMES[themeId]
+                        const active = shelfState.theme === themeId
+                        const isGlobal = themeId === 'global'
+                        return (
+                          <div key={themeId}>
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={active}
+                              onClick={() => {
+                                handleThemeChange(themeId)
+                                setShowShelfMenu(false)
+                              }}
+                              className={cn(
+                                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors',
+                                active
+                                  ? 'bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
+                                  : 'text-surface-200 hover:bg-surface-850'
+                              )}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5 shrink-0 rounded-full border"
+                                style={{ background: cfg.swatch, borderColor: cfg.swatchBorder }}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate">{cfg.label}</span>
+                                {isGlobal && activeWorkspaceTheme && (
+                                  <span className="block truncate text-[10px] font-normal text-surface-400">
+                                    {activeWorkspaceTheme.name} · {effectiveWorkspaceMode === 'dark' ? 'Dark' : 'Light'}
+                                  </span>
+                                )}
+                              </span>
+                              {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                            </button>
+                            {idx === 0 && (
+                              <div className="my-1 border-t border-[hsl(var(--studio-edge))]" />
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
             {books.length === 0 ? (
               /* Inviting Starter Bookcase Shelf */
               <div className="space-y-6">

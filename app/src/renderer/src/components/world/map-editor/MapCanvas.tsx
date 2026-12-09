@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, MutableRefObject, PointerEvent, ReactNode } from 'react'
 import { LocateFixed, MapPin as PinIcon, Minus, Plus } from 'lucide-react'
 import type { MapPin } from '../../../../../shared/maps'
 import { atlasHeight, atlasWidth } from './atlasPaths'
@@ -7,6 +7,8 @@ import { atlasHeight, atlasWidth } from './atlasPaths'
 const blankSize = { width: atlasWidth, height: atlasHeight }
 const homeView = { x: 0, y: 0, zoom: 1 }
 export type MapPoint = { x: number; y: number }
+export type MapViewportBounds = { minX: number; minY: number; maxX: number; maxY: number } | null
+export type MapZoomTier = 'low' | 'high'
 type MapBrush = {
   diameter: number
   start: (point: MapPoint) => void
@@ -17,7 +19,7 @@ type MapBrush = {
 type NamedPin = MapPin & { name: string }
 
 interface MapCanvasProps {
-  overlay?: ReactNode | ((aspectRatio: number) => ReactNode)
+  overlay?: ReactNode | ((aspectRatio: number, visibleBounds: MapViewportBounds, zoomTier: MapZoomTier) => ReactNode)
   placementPreview?: (point: MapPoint) => ReactNode
   viewportOverlay?: (metrics: { width: number; height: number; zoom: number; scale: number; aspectRatio: number }) => ReactNode
   brush?: MapBrush
@@ -32,6 +34,75 @@ interface MapCanvasProps {
   onCanvasClick?: (point: MapPoint) => void
   onCanvasContextMenu?: (point: MapPoint, screen: { x: number; y: number }, targetFeatureId?: string) => void
 }
+
+/** Isolated cursor layer so high-frequency pointermove updates never re-render the map SVG or stamps. */
+const MapCursorOverlay = memo(function MapCursorOverlay({
+  setterRef,
+  spacePanning,
+  placementPreview,
+  brushDiameter,
+  left,
+  top,
+  width,
+  height,
+  layoutWidth,
+  layoutHeight,
+  gpuScale,
+}: {
+  setterRef: MutableRefObject<((point: MapPoint | null) => void) | null>
+  spacePanning: boolean
+  placementPreview?: (point: MapPoint) => ReactNode
+  brushDiameter: number
+  left: number
+  top: number
+  width: number
+  height: number
+  layoutWidth: number
+  layoutHeight: number
+  gpuScale: number
+}) {
+  const [cursor, setCursor] = useState<MapPoint | null>(null)
+
+  useEffect(() => {
+    setterRef.current = setCursor
+    return () => {
+      if (setterRef.current === setCursor) setterRef.current = null
+    }
+  }, [setterRef])
+
+  if (spacePanning || !cursor) return null
+
+  return (
+    <>
+      {placementPreview && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0"
+          style={{
+            width: layoutWidth,
+            height: layoutHeight,
+            transform: `translate3d(${left}px, ${top}px, 0) scale(${gpuScale})`,
+            transformOrigin: '0 0',
+          }}
+        >
+          {placementPreview(cursor)}
+        </div>
+      )}
+      {brushDiameter > 0 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white shadow-[0_0_0_1px_#333]"
+          style={{
+            left: left + cursor.x * width,
+            top: top + cursor.y * height,
+            width: width * brushDiameter / atlasWidth,
+            height: height * brushDiameter / atlasHeight,
+          }}
+        />
+      )}
+    </>
+  )
+})
 
 export default function MapCanvas({
   overlay,
@@ -62,25 +133,73 @@ export default function MapCanvas({
     isVertexHandle?: boolean
   } | null>(null)
   const painting = useRef<number | null>(null)
-  const [cursor, setCursor] = useState<MapPoint | null>(null)
+  const cursorSetterRef = useRef<((point: MapPoint | null) => void) | null>(null)
+  const pendingCursorRef = useRef<MapPoint | null>(null)
+  const cursorFrameRef = useRef<number | null>(null)
   const [view, setView] = useState(homeView)
+  const [settledZoom, setSettledZoom] = useState(1)
+  const [zoomTier, setZoomTier] = useState<MapZoomTier>('low')
+  const [isTransforming, setIsTransforming] = useState(false)
   const [viewportSize, setViewportSize] = useState({ width: 1, height: 1 })
   const [imageSize, setImageSize] = useState(blankSize)
   const [invalidImage, setInvalidImage] = useState(false)
   const [spacePanning, setSpacePanning] = useState(false)
+  const settleTimerRef = useRef<number | null>(null)
 
   const fit = Math.min(
     Math.max(1, viewportSize.width - 8) / imageSize.width,
     Math.max(1, viewportSize.height - 8) / imageSize.height,
   )
+  const baseWidth = imageSize.width * fit
+  const baseHeight = imageSize.height * fit
+  // Cap interactive DOM layout backing width (~2048px) so GPU compositing stays fast even at 900%+ zoom.
+  const maxNativeZoom = Math.min(2, Math.max(1, 2048 / Math.max(1, baseWidth)))
   const scale = fit * view.zoom
-  const width = imageSize.width * scale
-  const height = imageSize.height * scale
+  const width = baseWidth * view.zoom
+  const height = baseHeight * view.zoom
   const left = (viewportSize.width - width) / 2 + view.x
   const top = (viewportSize.height - height) / 2 + view.y
+  const effectiveSettledZoom = Math.min(settledZoom, maxNativeZoom)
+  const layoutWidth = baseWidth * effectiveSettledZoom
+  const layoutHeight = baseHeight * effectiveSettledZoom
+  const gpuScale = view.zoom / Math.max(0.01, effectiveSettledZoom)
+  const aspectRatio = imageSize.width / imageSize.height
+
+  const scheduleCursor = (nextPoint: MapPoint | null) => {
+    pendingCursorRef.current = nextPoint
+    if (cursorFrameRef.current !== null) return
+    cursorFrameRef.current = requestAnimationFrame(() => {
+      cursorFrameRef.current = null
+      cursorSetterRef.current?.(pendingCursorRef.current)
+    })
+  }
+
+  useEffect(() => () => {
+    if (cursorFrameRef.current !== null) cancelAnimationFrame(cursorFrameRef.current)
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
+  }, [])
+
+  // Keep pan/zoom pure GPU transform while interacting, then settle backing layout size & LOD tier after gesture stops.
+  useEffect(() => {
+    setIsTransforming(true)
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null
+      setIsTransforming(false)
+      const target = Math.min(view.zoom, maxNativeZoom)
+      setSettledZoom(current => (Math.abs(target - current) / Math.max(0.01, current) > 0.12 ? target : current))
+      setZoomTier(current => {
+        if (current === 'low' && view.zoom >= 1.85) return 'high'
+        if (current === 'high' && view.zoom <= 1.55) return 'low'
+        return current
+      })
+    }, 180)
+  }, [view.zoom, view.x, view.y, maxNativeZoom])
 
   useEffect(() => {
     setView(homeView)
+    setSettledZoom(1)
+    setZoomTier('low')
   }, [fitTrigger])
 
   useEffect(() => {
@@ -186,7 +305,7 @@ export default function MapCanvas({
   const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!spacePanning && (brush || placementPreview)) {
       const point = mapPoint(event)
-      setCursor(point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1 ? point : null)
+      scheduleCursor(point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1 ? point : null)
       if (brush && painting.current === event.pointerId) {
         brush.move({ x: Math.max(0, Math.min(1, point.x)), y: Math.max(0, Math.min(1, point.y)) })
         return
@@ -219,6 +338,26 @@ export default function MapCanvas({
 
   const zoomPercent = Math.round(view.zoom * 100)
 
+  // Quantized visible normalized bounds so zoomed-in views cull far-off-screen stamps without re-rendering on small pans.
+  const cullActive = view.zoom > 1.25 && width > 1 && height > 1
+  const cullStep = cullActive ? Math.max(0.04, 0.12 / view.zoom) : 1
+  const cullMargin = cullActive ? Math.max(0.12, 0.28 / view.zoom) : 0
+  const qMinX = cullActive ? Math.max(0, Math.floor(((-left / width) - cullMargin) / cullStep) * cullStep) : 0
+  const qMaxX = cullActive ? Math.min(1, Math.ceil((((viewportSize.width - left) / width) + cullMargin) / cullStep) * cullStep) : 1
+  const qMinY = cullActive ? Math.max(0, Math.floor(((-top / height) - cullMargin) / cullStep) * cullStep) : 0
+  const qMaxY = cullActive ? Math.min(1, Math.ceil((((viewportSize.height - top) / height) + cullMargin) / cullStep) * cullStep) : 1
+  const needsCulling = cullActive && (qMinX > 0 || qMaxX < 1 || qMinY > 0 || qMaxY < 1)
+
+  const visibleBounds = useMemo<MapViewportBounds>(
+    () => (needsCulling ? { minX: qMinX, minY: qMinY, maxX: qMaxX, maxY: qMaxY } : null),
+    [needsCulling, qMinX, qMinY, qMaxX, qMaxY]
+  )
+
+  const renderedOverlay = useMemo(
+    () => (typeof overlay === 'function' ? overlay(aspectRatio, visibleBounds, zoomTier) : overlay),
+    [overlay, aspectRatio, visibleBounds, zoomTier]
+  )
+
   return (
     <div
       ref={viewport}
@@ -229,7 +368,7 @@ export default function MapCanvas({
       onContextMenu={event => event.preventDefault()}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
-      onPointerLeave={() => setCursor(null)}
+      onPointerLeave={() => scheduleCursor(null)}
       onPointerUp={event => {
         if (drag.current?.id === event.pointerId) {
           const finished = drag.current
@@ -263,11 +402,15 @@ export default function MapCanvas({
       className={`studio-desk relative min-h-0 flex-1 touch-none select-none overflow-hidden !p-0 focus-visible:outline-[hsl(var(--brand-green))] ${spacePanning ? 'cursor-grab active:cursor-grabbing' : placing || brush ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
     >
       <div
-        className="pointer-events-none absolute border border-[hsl(var(--studio-edge))] bg-surface-950 shadow-xl ring-1 ring-black/15 dark:ring-white/10"
+        className="pointer-events-none absolute left-0 top-0 border border-[hsl(var(--studio-edge))] bg-surface-950 shadow-xl ring-1 ring-black/15 dark:ring-white/10"
         style={{
-          width, height, left, top,
+          width: layoutWidth,
+          height: layoutHeight,
+          transform: `translate3d(${left}px, ${top}px, 0) scale(${gpuScale})`,
+          transformOrigin: '0 0',
+          willChange: isTransforming ? 'transform' : undefined,
           backgroundImage: 'linear-gradient(to right, hsl(var(--surface-800)) 1px, transparent 1px), linear-gradient(to bottom, hsl(var(--surface-800)) 1px, transparent 1px)',
-          backgroundSize: `${Math.max(6, 80 * scale)}px ${Math.max(6, 80 * scale)}px`,
+          backgroundSize: `${Math.max(6, 80 * fit * effectiveSettledZoom)}px ${Math.max(6, 80 * fit * effectiveSettledZoom)}px`,
         }}
       >
         {imageUrl && !invalidImage && (
@@ -281,12 +424,7 @@ export default function MapCanvas({
             onError={() => setInvalidImage(true)}
           />
         )}
-        {typeof overlay === 'function' ? overlay(imageSize.width / imageSize.height) : overlay}
-        {!spacePanning && placementPreview && cursor && (
-          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-            {placementPreview(cursor)}
-          </div>
-        )}
+        {renderedOverlay}
       </div>
 
       {invalidImage && <p role="status" className="pointer-events-none absolute inset-x-4 top-4 text-center text-sm text-surface-400">This image could not be displayed. Import a replacement.</p>}
@@ -309,15 +447,24 @@ export default function MapCanvas({
         </button>
       ))}
 
-      {!spacePanning && brush && brush.diameter > 0 && cursor && (
-        <div aria-hidden="true" className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-white shadow-[0_0_0_1px_#333]"
-          style={{ left: left + cursor.x * width, top: top + cursor.y * height, width: width * brush.diameter / atlasWidth, height: height * brush.diameter / atlasHeight }} />
-      )}
+      <MapCursorOverlay
+        setterRef={cursorSetterRef}
+        spacePanning={spacePanning}
+        placementPreview={placementPreview}
+        brushDiameter={brush?.diameter ?? 0}
+        left={left}
+        top={top}
+        width={width}
+        height={height}
+        layoutWidth={layoutWidth}
+        layoutHeight={layoutHeight}
+        gpuScale={gpuScale}
+      />
 
       <div
         className="absolute bottom-4 right-4 flex cursor-default items-center rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-1 shadow-md"
         onPointerDown={event => event.stopPropagation()}
-        onPointerMove={event => { event.stopPropagation(); setCursor(null) }}
+        onPointerMove={event => { event.stopPropagation(); scheduleCursor(null) }}
       >
         <button type="button" className="rounded p-1.5 text-surface-300 hover:bg-surface-850 hover:text-surface-100" title="Zoom out (-)" aria-label="Zoom out" onClick={() => zoomAt(0.8)}><Minus className="h-3.5 w-3.5" /></button>
         <button

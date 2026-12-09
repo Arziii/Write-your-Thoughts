@@ -42,6 +42,13 @@ export interface Book {
   synced: number
   created_at: string
   updated_at: string
+  deleted_at?: string | null
+}
+
+export interface DeletedBook extends Book {
+  deleted_at: string
+  chapter_count?: number
+  word_count?: number
 }
 
 export interface Chapter {
@@ -482,7 +489,7 @@ export interface AIBrainstormOptions {
 
 // ── Panel State ────────────────────────────────────────────────────
 
-export type RightInspectorTab = 'ai' | 'comments' | 'emotion' | 'continuity' | 'style' | 'worldbuilding'
+export type RightInspectorTab = 'ai' | 'comments' | 'continuity'
 
 export interface PanelState {
   sidebarOpen: boolean
@@ -497,11 +504,17 @@ export interface PanelState {
 
 export type ToastType = 'success' | 'info' | 'warning' | 'error'
 
+export interface ToastAction {
+  label: string
+  onClick: () => void | Promise<void>
+}
+
 export interface Toast {
   id: string
   type: ToastType
   message: string
   duration?: number
+  action?: ToastAction
 }
 
 // ── Phase 11: Style Intelligence ───────────────────────────────────

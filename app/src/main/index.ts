@@ -1,4 +1,4 @@
-import { app, shell, session, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, session, BrowserWindow, ipcMain, Menu, type MenuItemConstructorOptions } from 'electron'
 import { join, resolve } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { initDatabase, flushSaveDb } from './database/init'
@@ -124,6 +124,43 @@ function createWindow(): void {
       } else {
         console.warn('[Security] Blocked disallowed navigation:', url)
       }
+    }
+  })
+
+  mainWindow.webContents.on('context-menu', (_event, params) => {
+    const template: MenuItemConstructorOptions[] = []
+
+    if (params.isEditable) {
+      if (params.dictionarySuggestions?.length) {
+        for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+          template.push({
+            label: suggestion,
+            click: () => mainWindow?.webContents.replaceMisspelling(suggestion),
+          })
+        }
+        template.push({ type: 'separator' })
+      }
+
+      template.push(
+        { role: 'undo', enabled: params.editFlags.canUndo },
+        { role: 'redo', enabled: params.editFlags.canRedo },
+        { type: 'separator' },
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { role: 'delete', enabled: params.editFlags.canDelete },
+        { type: 'separator' },
+        { role: 'selectAll', enabled: params.editFlags.canSelectAll }
+      )
+    } else if (params.selectionText.trim().length > 0) {
+      template.push(
+        { role: 'copy' },
+        { role: 'selectAll' }
+      )
+    }
+
+    if (template.length > 0 && mainWindow) {
+      Menu.buildFromTemplate(template).popup({ window: mainWindow })
     }
   })
 

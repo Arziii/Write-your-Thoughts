@@ -119,6 +119,7 @@ export default function VerseTimelineView() {
   const [panDrag, setPanDrag] = useState<PanDragState | null>(null)
   const [connectModeSourceId, setConnectModeSourceId] = useState<string | null>(null)
   const [connectModeActive, setConnectModeActive] = useState(false)
+  const [liveDraft, setLiveDraft] = useState<{ eventId: string; draft: DateCardEditorDraft } | null>(null)
 
   const sortedEvents = useMemo(
     () => [...verseTimelineEvents].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
@@ -135,13 +136,36 @@ export default function VerseTimelineView() {
     [sortedEvents]
   )
 
+  const displayEntries = useMemo(
+    () =>
+      parsedEntries.map((item) => {
+        if (!liveDraft || !editingId || liveDraft.eventId !== editingId || liveDraft.eventId !== item.id) return item
+        return {
+          id: item.id,
+          event: {
+            ...item.event,
+            title: liveDraft.draft.title,
+            event_date: liveDraft.draft.event_date,
+            description: liveDraft.draft.description,
+            sort_order: liveDraft.draft.sort_order,
+          },
+          meta: {
+            ...liveDraft.draft.meta,
+            x: item.meta.x,
+            y: item.meta.y,
+          },
+        }
+      }),
+    [parsedEntries, liveDraft, editingId]
+  )
+
   const autoLayout = useMemo(
     () => computeAutoLayout(parsedEntries.map((item) => ({ id: item.id, meta: item.meta }))),
     [parsedEntries]
   )
 
   const positionedCards = useMemo(() => {
-    return parsedEntries.map((item, idx) => {
+    return displayEntries.map((item, idx) => {
       const fallback = autoLayout[item.id] ?? {
         x: 200 + idx * 360,
         y: 220,
@@ -158,7 +182,7 @@ export default function VerseTimelineView() {
         rotation,
       }
     })
-  }, [parsedEntries, autoLayout, dragCard])
+  }, [displayEntries, autoLayout, dragCard])
 
   const cardById = useMemo(
     () => new Map(positionedCards.map((card) => [card.id, card])),
@@ -166,8 +190,8 @@ export default function VerseTimelineView() {
   )
 
   const displayConnections = useMemo(
-    () => resolveDisplayConnections(parsedEntries.map((item) => ({ id: item.id, meta: item.meta }))),
-    [parsedEntries]
+    () => resolveDisplayConnections(displayEntries.map((item) => ({ id: item.id, meta: item.meta }))),
+    [displayEntries]
   )
 
   const searchLower = searchQuery.trim().toLowerCase()
@@ -206,6 +230,7 @@ export default function VerseTimelineView() {
     autoFittedBookRef.current = null
     setSelectedId(null)
     setEditingId(null)
+    setLiveDraft(null)
     setConnectModeActive(false)
     setConnectModeSourceId(null)
     if (!currentBook) return
@@ -562,6 +587,7 @@ export default function VerseTimelineView() {
           y: card.y,
         }
       )
+      setLiveDraft(null)
       setEditingId(null)
       addToast('Date card saved', 'success')
     } catch {
@@ -587,7 +613,10 @@ export default function VerseTimelineView() {
       )
       removeVerseTimelineEvent(target.id)
       if (selectedId === target.id) setSelectedId(null)
-      if (editingId === target.id) setEditingId(null)
+      if (editingId === target.id) {
+        setEditingId(null)
+        setLiveDraft(null)
+      }
       addToast('Date card deleted', 'info')
     } catch {
       addToast('Failed to delete date card', 'error')
@@ -769,7 +798,7 @@ export default function VerseTimelineView() {
     setConnectModeActive(false)
   }
 
-  const editingCard = editingId ? cardById.get(editingId) ?? null : null
+  const editingBaseCard = editingId ? parsedEntries.find((item) => item.id === editingId) ?? null : null
 
   return (
     <div className="theme-stage relative flex h-full min-h-0 flex-1 overflow-hidden bg-[hsl(var(--studio-desk))] text-[hsl(var(--studio-ink))]">
@@ -778,8 +807,15 @@ export default function VerseTimelineView() {
 
       {/* Main Board / List Stage */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top Floating Controls Strip (Right) */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-4 px-7 pt-5">
+        {/* Top Controls Strip (floating over pan/zoom Board, normal flow above scrollable List) */}
+        <div
+          className={cn(
+            'z-30 flex items-start justify-between gap-4 px-7 pt-5',
+            viewMode === 'list' && sortedEvents.length > 0
+              ? 'relative shrink-0 pb-4'
+              : 'pointer-events-none absolute inset-x-0 top-0'
+          )}
+        >
           {/* Editorial Storybook Masthead (Top-Left, pointer-events-none) */}
           <div className="max-w-[260px] select-none text-left">
             <div className="flex flex-col items-center text-center">
@@ -962,7 +998,7 @@ export default function VerseTimelineView() {
         {/* Loading / Empty / Board / List Body */}
         {loading ? (
           <div className="flex flex-1 items-center justify-center text-sm text-surface-400">
-            Loading timeline record…
+            Loading world history…
           </div>
         ) : sortedEvents.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-6 pt-28 pb-12">
@@ -1211,7 +1247,7 @@ export default function VerseTimelineView() {
           </div>
         ) : (
           /* Chronological List Mode */
-          <div className="flex-1 overflow-y-auto px-7 pt-36 pb-10">
+          <div className="flex-1 overflow-y-auto px-7 pt-2 pb-10">
             <div className="mx-auto max-w-4xl space-y-3.5">
               {positionedCards
                 .filter((card) => !matchingCardIds || matchingCardIds.has(card.id))
@@ -1320,11 +1356,15 @@ export default function VerseTimelineView() {
 
       {/* Right Slide-Over Date Card Editor Drawer */}
       <DateCardEditorDrawer
-        event={editingCard?.event ?? null}
-        initialMeta={editingCard?.meta ?? null}
+        event={editingBaseCard?.event ?? null}
+        initialMeta={editingBaseCard?.meta ?? null}
         allEvents={parsedEntries.map((item) => ({ event: item.event, meta: item.meta }))}
         isSaving={isSaving}
-        onClose={() => setEditingId(null)}
+        onClose={() => {
+          setEditingId(null)
+          setLiveDraft(null)
+        }}
+        onDraftChange={(eventId, draft) => setLiveDraft({ eventId, draft })}
         onSave={handleSaveFromDrawer}
         onCreateBranch={handleCreateBranchFrom}
         onRequestDelete={(ev) => setDeleteCandidate(ev)}

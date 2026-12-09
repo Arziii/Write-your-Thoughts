@@ -1,6 +1,6 @@
 # Historical Supabase Schema Reference (Experimental / Do Not Run Blindly)
 
-> **Warning:** Optional Supabase Cloud Sync is **experimental / bring-your-own-Supabase** in 1.1.0-beta.1. This file is archived historical reference material whose unprefixed table names do not match the current renderer's cloud_* table contracts and lacks verified Row-Level Security (RLS) migrations.
+> **Warning:** Optional Supabase Cloud Sync is **experimental / bring-your-own-Supabase** in v1.0.0. This file is archived historical reference material whose unprefixed table names do not match the current renderer's cloud_* table contracts and lacks verified Row-Level Security (RLS) migrations.
 >
 > Use [Data and Sync](modules/DATA_AND_SYNC.md) for current runtime contracts, [Setup](SETUP.md) for environment variables, and [DB-02](KNOWN_ISSUES.md#db-02-cloud-provisioning-and-coverage) for the current provisioning scope. **Never deploy unreviewed SQL into a production Supabase project** — author versioned migrations with strict per-user RLS policies and test with at least two disposable accounts plus an anonymous client.
 

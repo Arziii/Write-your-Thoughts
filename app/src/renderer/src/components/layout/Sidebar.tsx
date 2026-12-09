@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useOpenBookTab } from '../../hooks/useOpenBookTab'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import {
-  Library, MessageSquare, Settings, LogOut, ChevronLeft, PanelLeft,
+  Library, Bot, Settings, LogOut, ChevronLeft, PanelLeft,
   Search, X, Download, Upload, Trash2, Bug, MoreHorizontal, ChevronsUpDown
 } from 'lucide-react'
 import { StoryEntityBadge, StoryEntityIcon } from '../ui/StoryIcons'
@@ -35,7 +35,7 @@ export default function Sidebar() {
     locations, addLocation, updateLocation, removeLocation,
     notes, addNote, updateNote, removeNote,
     codex, addCodex, updateCodex, removeCodex,
-    wiki, addWiki, updateWiki, removeWiki,
+    setWikiSelection,
     organizations, addOrganization, updateOrganization, removeOrganization,
     worldRules, addWorldRule, updateWorldRule, removeWorldRule,
     reorderChapters, reorderEntity
@@ -277,32 +277,16 @@ export default function Sidebar() {
                   className="absolute -left-2.5 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-[hsl(var(--brand-green))]"
                 />
               )}
-              <MessageSquare className="h-[18px] w-[18px]" />
+              <Bot className="h-[18px] w-[18px]" />
             </button>
           )}
-
-          <button
-            id="nav-settings-rail"
-            type="button"
-            onClick={() => navigate('/settings')}
-            title="Settings"
-            aria-label="Settings"
-            className={cn(
-              'flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
-              isSettingsActive
-                ? 'bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
-                : 'text-surface-400 hover:bg-surface-850 hover:text-surface-100'
-            )}
-          >
-            <Settings className="h-4 w-4" />
-          </button>
 
           <button
             id="nav-feedback"
             type="button"
             onClick={() => setIsFeedbackOpen(true)}
-            title="Send Feedback (Beta)"
-            aria-label="Send Feedback (Beta)"
+            title="Send Feedback / Report Bug"
+            aria-label="Send Feedback / Report Bug"
             className="flex h-9 w-9 items-center justify-center rounded-xl text-surface-400 transition-colors hover:bg-surface-850 hover:text-surface-100"
           >
             <Bug className="h-4 w-4" />
@@ -369,6 +353,7 @@ export default function Sidebar() {
   }
 
   const totalBookWords = chapters.reduce((sum, ch) => sum + (ch.word_count || 0), 0)
+  const isWikiActive = Boolean(currentBook && activeTabId === `wiki-${currentBook.id}`)
   const isMapsActive = Boolean(currentBook && activeTabId === `maps-${currentBook.id}`)
   const isRelationshipsActive = activeTabId === 'relationships'
   const isWorldHistoryActive = activeTabId === 'verse_timeline'
@@ -570,6 +555,8 @@ export default function Sidebar() {
 
                     {/* Zone 2: Story Studios */}
                     {(!trimmedFilter ||
+                      'wiki'.includes(trimmedFilter) ||
+                      'encyclopedia'.includes(trimmedFilter) ||
                       'maps'.includes(trimmedFilter) ||
                       'atlas'.includes(trimmedFilter) ||
                       'relationships'.includes(trimmedFilter) ||
@@ -581,6 +568,26 @@ export default function Sidebar() {
                           Story Studios
                         </p>
                         <div className="flex flex-col gap-0.5">
+                          {(!trimmedFilter || 'wiki'.includes(trimmedFilter) || 'encyclopedia'.includes(trimmedFilter)) && (
+                            <button
+                              type="button"
+                              title="Story Wiki — Unified searchable encyclopedia of all book lore"
+                              onClick={() => {
+                                if (isWikiActive) setWikiSelection(null)
+                                openBookTab(`wiki-${currentBook.id}`, 'wiki', 'Wiki')
+                              }}
+                              className={cn(
+                                'flex w-full items-center gap-2 rounded-md border-l-2 px-2 py-1.5 text-left text-[12.5px] transition-colors',
+                                isWikiActive
+                                  ? 'border-[hsl(var(--brand-green))] bg-[hsl(var(--brand-green-bg))] font-semibold text-[hsl(var(--brand-green))]'
+                                  : 'border-transparent font-medium text-surface-300 hover:bg-surface-850 hover:text-surface-100'
+                              )}
+                            >
+                              <StoryEntityIcon kind="wiki" className="h-4 w-4 shrink-0" />
+                              <span className="truncate">Wiki</span>
+                            </button>
+                          )}
+
                           {(!trimmedFilter || 'maps'.includes(trimmedFilter) || 'atlas'.includes(trimmedFilter)) && (
                             <button
                               type="button"
@@ -660,7 +667,7 @@ export default function Sidebar() {
                         icon={<StoryEntityBadge kind="character" />}
                         items={characters.map(c => ({ id: c.id, title: c.name }))}
                         emptyMessage="No characters yet."
-                        onCreate={async (title) => { const char = await window.api.characters.create({ bookId: currentBook.id, name: title }); addCharacter(char as any); addToast('Character created', 'success') }}
+                        onCreate={async (title) => { const char = await window.api.characters.create({ bookId: currentBook.id, name: title }) as any; addCharacter(char); openBookTab(char.id, 'character', char.name); addToast('Character created', 'success') }}
                         onRename={async (id, title) => { const char = await window.api.characters.update({ id, name: title }); updateCharacter(char as any); addToast('Character renamed', 'success') }}
                         onDelete={async (id) => { await window.api.characters.delete(id); removeCharacter(id); addToast('Character deleted', 'info') }}
                       />
@@ -670,7 +677,7 @@ export default function Sidebar() {
                         icon={<StoryEntityBadge kind="location" />}
                         items={locations.map(l => ({ id: l.id, title: l.name }))}
                         emptyMessage="No locations yet."
-                        onCreate={async (title) => { const loc = await window.api.locations.create({ bookId: currentBook.id, name: title }); addLocation(loc as any); addToast('Location created', 'success') }}
+                        onCreate={async (title) => { const loc = await window.api.locations.create({ bookId: currentBook.id, name: title }) as any; addLocation(loc); openBookTab(loc.id, 'location', loc.name); addToast('Location created', 'success') }}
                         onRename={async (id, title) => { const loc = await window.api.locations.update({ id, name: title }); updateLocation(loc as any); addToast('Location renamed', 'success') }}
                         onDelete={async (id) => { await window.api.locations.delete(id); removeLocation(id); addToast('Location deleted', 'info') }}
                       />
@@ -680,7 +687,7 @@ export default function Sidebar() {
                         icon={<StoryEntityBadge kind="organization" />}
                         items={organizations.map(o => ({ id: o.id, title: o.title }))}
                         emptyMessage="No organizations yet." singularTitle="Organization"
-                        onCreate={async (title) => { const item = await window.api.organizations.create({ bookId: currentBook.id, title }); addOrganization(item as any); addToast('Organization created', 'success') }}
+                        onCreate={async (title) => { const item = await window.api.organizations.create({ bookId: currentBook.id, title }) as any; addOrganization(item); openBookTab(item.id, 'organization', item.title); addToast('Organization created', 'success') }}
                         onRename={async (id, title) => { const item = await window.api.organizations.update({ id, title }); updateOrganization(item as any); addToast('Organization renamed', 'success') }}
                         onDelete={async (id) => { await window.api.organizations.delete(id); removeOrganization(id); addToast('Organization deleted', 'info') }}
                       />
@@ -690,7 +697,7 @@ export default function Sidebar() {
                         icon={<StoryEntityBadge kind="world_rule" />}
                         items={worldRules.map(w => ({ id: w.id, title: w.title }))}
                         emptyMessage="No rules yet." singularTitle="World Rule"
-                        onCreate={async (title) => { const item = await window.api.worldRules.create({ bookId: currentBook.id, title }); addWorldRule(item as any); addToast('Rule created', 'success') }}
+                        onCreate={async (title) => { const item = await window.api.worldRules.create({ bookId: currentBook.id, title }) as any; addWorldRule(item); openBookTab(item.id, 'world_rule', item.title); addToast('Rule created', 'success') }}
                         onRename={async (id, title) => { const item = await window.api.worldRules.update({ id, title }); updateWorldRule(item as any); addToast('Rule renamed', 'success') }}
                         onDelete={async (id) => { await window.api.worldRules.delete(id); removeWorldRule(id); addToast('Rule deleted', 'info') }}
                       />
@@ -700,19 +707,9 @@ export default function Sidebar() {
                         icon={<StoryEntityBadge kind="codex" />}
                         items={codex.map(c => ({ id: c.id, title: c.title }))}
                         emptyMessage="No codex entries yet." singularTitle="Codex Entry"
-                        onCreate={async (title) => { const item = await window.api.codex.create({ bookId: currentBook.id, title }); addCodex(item as any); addToast('Codex entry created', 'success') }}
+                        onCreate={async (title) => { const item = await window.api.codex.create({ bookId: currentBook.id, title }) as any; addCodex(item); openBookTab(item.id, 'codex', item.title); addToast('Codex entry created', 'success') }}
                         onRename={async (id, title) => { const item = await window.api.codex.update({ id, title }); updateCodex(item as any); addToast('Codex entry renamed', 'success') }}
                         onDelete={async (id) => { await window.api.codex.delete(id); removeCodex(id); addToast('Codex entry deleted', 'info') }}
-                      />
-
-                      <EntityTree
-                        title="Wiki" type="wiki" filterQuery={filterQuery}
-                        icon={<StoryEntityBadge kind="wiki" />}
-                        items={wiki.map(w => ({ id: w.id, title: w.title }))}
-                        emptyMessage="No wiki articles yet." singularTitle="Wiki Article"
-                        onCreate={async (title) => { const item = await window.api.wiki.create({ bookId: currentBook.id, title }); addWiki(item as any); addToast('Wiki article created', 'success') }}
-                        onRename={async (id, title) => { const item = await window.api.wiki.update({ id, title }); updateWiki(item as any); addToast('Wiki article renamed', 'success') }}
-                        onDelete={async (id) => { await window.api.wiki.delete(id); removeWiki(id); addToast('Wiki article deleted', 'info') }}
                       />
 
                       <EntityTree
@@ -720,7 +717,7 @@ export default function Sidebar() {
                         icon={<StoryEntityBadge kind="note" />}
                         items={notes.map(n => ({ id: n.id, title: n.title }))}
                         emptyMessage="No notes yet."
-                        onCreate={async (title) => { const note = await window.api.notes.create({ bookId: currentBook.id, title }); addNote(note as any); addToast('Note created', 'success') }}
+                        onCreate={async (title) => { const note = await window.api.notes.create({ bookId: currentBook.id, title }) as any; addNote(note); openBookTab(note.id, 'note', note.title); addToast('Note created', 'success') }}
                         onRename={async (id, title) => { const note = await window.api.notes.update({ id, title }); updateNote(note as any); addToast('Note renamed', 'success') }}
                         onDelete={async (id) => { await window.api.notes.delete(id); removeNote(id); addToast('Note deleted', 'info') }}
                       />
@@ -782,14 +779,14 @@ export default function Sidebar() {
                   : 'text-surface-400 hover:bg-surface-850 hover:text-surface-100'
               )}
             >
-              <MessageSquare className="h-3.5 w-3.5" />
+              <Bot className="h-3.5 w-3.5" />
             </button>
           )}
           <button
             id="nav-feedback"
             type="button"
-            aria-label="Send Feedback (Beta)"
-            title="Send Feedback (Beta)"
+            aria-label="Send Feedback / Report Bug"
+            title="Send Feedback / Report Bug"
             onClick={() => setIsFeedbackOpen(true)}
             className="flex h-7 w-7 items-center justify-center rounded-md text-surface-400 transition-colors hover:bg-surface-850 hover:text-surface-100"
           >
@@ -851,12 +848,12 @@ export default function Sidebar() {
         <Modal
           isOpen={isDeleteBookOpen}
           onClose={() => !isDeletingBook && setIsDeleteBookOpen(false)}
-          title="Delete Book"
+          title="Move Book to Recycle Bin"
           size="sm"
         >
           <div className="flex flex-col gap-4">
             <p className="text-sm text-surface-300">
-              Permanently delete &ldquo;{currentBook.title}&rdquo; and all of its chapters, maps, timelines, and Story Bible records? This cannot be undone.
+              Move &ldquo;{currentBook.title}&rdquo; to the Recycle Bin? Its chapters, maps, timelines, and Story Bible records will be preserved so you can restore it anytime from Settings → Recycle Bin.
             </p>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" size="md" onClick={() => setIsDeleteBookOpen(false)} disabled={isDeletingBook}>
@@ -868,18 +865,37 @@ export default function Sidebar() {
                 disabled={isDeletingBook}
                 onClick={async () => {
                   setIsDeletingBook(true)
+                  const deletedBook = currentBook
                   try {
-                    await window.api.books.delete(currentBook.id)
-                    removeBook(currentBook.id)
+                    await window.api.books.delete(deletedBook.id)
+                    removeBook(deletedBook.id)
                     setIsDeleteBookOpen(false)
-                    addToast(`Deleted "${currentBook.title}"`, 'info')
+                    addToast(`Moved "${deletedBook.title}" to Recycle Bin`, 'info', 7000, {
+                      label: 'Undo',
+                      onClick: async () => {
+                        try {
+                          const restored = await window.api.books.restore(deletedBook.id)
+                          if (!restored || !user?.id) return
+                          const refreshed = (await window.api.books.getAll(user.id)) as any[]
+                          useWorkspaceStore.getState().setBooks(refreshed || [])
+                          addToast(`Restored "${deletedBook.title}"`, 'success')
+                          if (!isGuest && navigator.onLine) {
+                            import('../../services/syncService').then(({ syncService }) => {
+                              syncService.processSyncQueue().catch((e) => console.error('Cloud sync after undo failed', e))
+                            })
+                          }
+                        } catch {
+                          addToast(`Could not restore "${deletedBook.title}"`, 'error')
+                        }
+                      },
+                    })
                     navigate('/')
                   } finally {
                     setIsDeletingBook(false)
                   }
                 }}
               >
-                {isDeletingBook ? 'Deleting…' : 'Delete Book'}
+                {isDeletingBook ? 'Moving…' : 'Move to Recycle Bin'}
               </Button>
             </div>
           </div>

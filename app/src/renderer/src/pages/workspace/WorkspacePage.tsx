@@ -5,7 +5,8 @@ import { useUserStore } from '../../stores/userStore'
 import { useStoryBibleStore } from '../../stores/storyBibleStore'
 import Dashboard from './Dashboard'
 import EditorView from './EditorView'
-import type { Book, EditorTab, WorkspaceState } from '../../types'
+import { resolveInitialBookTabs } from './workspaceTabs'
+import type { Book, Chapter, Character, Codex, EditorTab, Location, Note, Organization, StoryBible, TimelineEvent, TimelineSettings, VerseTimelineEvent, Wiki, WorkspaceState, WorldRule } from '../../types'
 
 function loadOptional<T>(request: Promise<T>, fallback: T): Promise<T> {
   return request.catch((error) => {
@@ -30,6 +31,7 @@ export default function WorkspacePage() {
     const story = useStoryBibleStore.getState()
 
     async function load() {
+      if (!userId) return
       if (bookId && workspace.currentBook?.id === bookId) {
         const chapter = workspace.chapters.find((item) => item.id === chapterId)
         if (chapter && workspace.activeTabId !== chapter.id) workspace.openTab(chapter.id, 'chapter', chapter.title)
@@ -67,18 +69,18 @@ export default function WorkspacePage() {
 
       const [chapters, characters, locations, notes, timeline, verse, settings, codex, wiki, organizations, rules, bible] =
         await Promise.all([
-          window.api.chapters.getByBook(bookId) as Promise<any[]>,
-          loadOptional(window.api.characters.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.locations.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.notes.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.timelineEvents.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.verseTimeline.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.timelineSettings.get(bookId), null as any),
-          loadOptional(window.api.codex.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.wiki.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.organizations.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.worldRules.getByBook(bookId), [] as any[]),
-          loadOptional(window.api.storyBible.getByBook(bookId), null as any)
+          window.api.chapters.getByBook(bookId) as Promise<Chapter[]>,
+          loadOptional<Character[]>(window.api.characters.getByBook(bookId), []),
+          loadOptional<Location[]>(window.api.locations.getByBook(bookId), []),
+          loadOptional<Note[]>(window.api.notes.getByBook(bookId), []),
+          loadOptional<TimelineEvent[]>(window.api.timelineEvents.getByBook(bookId), []),
+          loadOptional<VerseTimelineEvent[]>(window.api.verseTimeline.getByBook(bookId), []),
+          loadOptional<TimelineSettings | null>(window.api.timelineSettings.get(bookId), null),
+          loadOptional<Codex[]>(window.api.codex.getByBook(bookId), []),
+          loadOptional<Wiki[]>(window.api.wiki.getByBook(bookId), []),
+          loadOptional<Organization[]>(window.api.organizations.getByBook(bookId), []),
+          loadOptional<WorldRule[]>(window.api.worldRules.getByBook(bookId), []),
+          loadOptional<StoryBible | null>(window.api.storyBible.getByBook(bookId), null)
         ])
       if (cancelled) return
 
@@ -97,44 +99,35 @@ export default function WorkspacePage() {
       const state = useWorkspaceStore.getState()
       const cached = state.bookTabs[bookId]
       const matchingSession = session?.current_book_id === bookId ? session : null
+      const wikiHubTab: EditorTab = { id: `wiki-${bookId}`, entityId: `wiki-${bookId}`, type: 'wiki', title: 'Wiki', isDirty: false }
+      const legacyWikiIds = new Set(wiki.map((item) => item.id))
       const availableTabs: EditorTab[] = [
         ...chapters.map((item) => ({ id: item.id, type: 'chapter' as const, title: item.title })),
         ...characters.map((item) => ({ id: item.id, type: 'character' as const, title: item.name })),
         ...locations.map((item) => ({ id: item.id, type: 'location' as const, title: item.name })),
         ...notes.map((item) => ({ id: item.id, type: 'note' as const, title: item.title })),
         ...codex.map((item) => ({ id: item.id, type: 'codex' as const, title: item.title })),
-        ...wiki.map((item) => ({ id: item.id, type: 'wiki' as const, title: item.title })),
         ...organizations.map((item) => ({ id: item.id, type: 'organization' as const, title: item.title })),
         ...rules.map((item) => ({ id: item.id, type: 'world_rule' as const, title: item.title })),
+        { id: `wiki-${bookId}`, type: 'wiki', title: 'Wiki' },
         { id: `maps-${bookId}`, type: 'maps', title: 'Maps' },
         { id: `calendar-${bookId}`, type: 'timeline', title: 'Calendar' },
         { id: bookId, type: 'story_intelligence', title: 'Story Intelligence' },
         { id: 'relationships', type: 'relationship_manager', title: 'Relationships' },
-        { id: 'verse_timeline', type: 'verse_timeline', title: 'Timeline Record' }
+        { id: 'verse_timeline', type: 'verse_timeline', title: 'World History' }
       ].map((tab) => ({ ...tab, entityId: tab.id, isDirty: false } as EditorTab))
 
-      let savedIds: string[] = []
-      if (matchingSession && !cached) {
-        try {
-          const value: unknown = JSON.parse(matchingSession.open_tabs)
-          if (Array.isArray(value)) savedIds = value.filter((id): id is string => typeof id === 'string')
-        } catch {}
-      }
-      const byId = new Map(availableTabs.map((tab) => [tab.id, tab]))
-      const restoredTabs = (cached?.tabs.map((tab) => tab.id) ?? savedIds)
-        .flatMap((id) => {
-          const tab = byId.get(id)
-          return tab ? [{ ...tab, isDirty: cached?.tabs.find((source) => source.id === id)?.isDirty ?? false }] : []
-        })
-      const savedActiveId = cached ? cached.activeTabId : matchingSession?.current_chapter_id
-      const routeTab = chapterId ? byId.get(chapterId) : undefined
-      if (routeTab && !restoredTabs.some((tab) => tab.id === routeTab.id)) {
-        restoredTabs.push({ ...routeTab, isDirty: false })
-      }
+      const { tabs: restoredTabs, activeTabId: resolvedActiveTabId } = resolveInitialBookTabs({
+        chapters,
+        availableTabs,
+        legacyWikiIds,
+        wikiHubTab,
+        cached,
+        matchingSession,
+        routeChapterId: chapterId,
+      })
       workspace.setTabs(restoredTabs)
-      workspace.setActiveTabId(
-        routeTab?.id ?? restoredTabs.find((tab) => tab.id === savedActiveId)?.id ?? restoredTabs.at(-1)?.id ?? null
-      )
+      workspace.setActiveTabId(resolvedActiveTabId)
 
       Promise.all([
         Promise.all(characters.map((item) => window.api.characterProfiles.getByCharacter(item.id))),

@@ -28,8 +28,8 @@ function spineDimensions(bookId: string): { width: number; height: number } {
   for (let i = 0; i < bookId.length; i++) {
     hash = (hash * 33 + bookId.charCodeAt(i)) >>> 0
   }
-  const widths = [48, 52, 56, 50, 54]
-  const heights = [200, 206, 212, 203, 209]
+  const widths = [46, 50, 54, 48, 52]
+  const heights = [164, 170, 176, 167, 173]
   return {
     width: widths[hash % widths.length],
     height: heights[(hash >>> 3) % heights.length],

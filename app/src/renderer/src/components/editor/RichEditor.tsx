@@ -24,6 +24,7 @@ import {
   type RecoverableChapterDraft,
 } from '../../hooks/useEditorSave'
 import EditorToolbar from './EditorToolbar'
+import EditorContextMenu from './EditorContextMenu'
 import EditorSelectionBubble from './EditorSelectionBubble'
 import EditorShortcutsModal from './EditorShortcutsModal'
 import LoreMentionPopover from './LoreMentionPopover'
@@ -150,6 +151,7 @@ export default function RichEditor({ chapterId, initialContent, onContentChange,
   const [chapterTitle, setChapterTitle] = useState(() => activeChapter?.title ?? '')
   const [creatingNextChapter, setCreatingNextChapter] = useState(false)
   const [pendingRecovery, setPendingRecovery] = useState<RecoverableChapterDraft | null>(null)
+  const [contextMenuPos, setContextMenuPos] = useState<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
     setChapterTitle(activeChapter?.title ?? '')
@@ -602,6 +604,7 @@ export default function RichEditor({ chapterId, initialContent, onContentChange,
       </div>
 
       <EditorSelectionBubble editor={editor} containerRef={editorContainerRef} />
+      <EditorContextMenu editor={editor} position={contextMenuPos} onClose={() => setContextMenuPos(null)} />
       <LoreMentionPopover editor={editor} containerRef={editorContainerRef} keyHandlerRef={mentionKeyHandlerRef} />
       {activeHarperPopover && (
         <HarperPopover
@@ -715,17 +718,25 @@ export default function RichEditor({ chapterId, initialContent, onContentChange,
             <span className="theme-chapter-ornament" aria-hidden="true" />
           </div>
 
-          <EditorContent
-            editor={editor}
-            style={{
-              fontFamily:
-                syncEditorFont || settings?.editor_font === 'theme'
-                  ? 'var(--theme-font-manuscript)'
-                  : settings?.editor_font || 'Georgia, serif',
-              fontSize: `${settings?.font_size || 16}px`,
-              lineHeight: `${settings?.line_spacing || 1.8}`,
+          <div
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setActiveHarperPopover(null)
+              setContextMenuPos({ x: e.clientX, y: e.clientY })
             }}
-          />
+          >
+            <EditorContent
+              editor={editor}
+              style={{
+                fontFamily:
+                  syncEditorFont || settings?.editor_font === 'theme'
+                    ? 'var(--theme-font-manuscript)'
+                    : settings?.editor_font || 'Georgia, serif',
+                fontSize: `${settings?.font_size || 16}px`,
+                lineHeight: `${settings?.line_spacing || 1.8}`,
+              }}
+            />
+          </div>
         </div>
 
         {/* End-of-Chapter Flow */}

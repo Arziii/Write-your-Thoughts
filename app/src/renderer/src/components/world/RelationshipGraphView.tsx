@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ExternalLink,
   Link2,
+  List,
   Maximize2,
   Minus,
   Moon,
@@ -112,6 +113,7 @@ export default function RelationshipGraphView() {
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null)
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [listOpen, setListOpen] = useState(false)
   const [zoomDisplay, setZoomDisplay] = useState(100)
 
   const [editModal, setEditModal] = useState<{
@@ -122,10 +124,12 @@ export default function RelationshipGraphView() {
     type: string
     history: string
     currentState: string
+    confirmingDelete?: boolean
   } | null>(null)
 
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const listButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const simRef = useRef<ForceGraphSimulation>(new ForceGraphSimulation())
   const cameraRef = useRef({ panX: 0, panY: 0, zoom: 1 })
   const sizeRef = useRef({ w: 900, h: 600, dpr: 1 })
@@ -1044,6 +1048,85 @@ export default function RelationshipGraphView() {
     [selectedNodeId, graphData]
   )
 
+  const accessibleNodes = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    const filtered = query
+      ? graphData.nodes.filter((node) => node.title.toLowerCase().includes(query))
+      : graphData.nodes
+    return [...filtered].sort(
+      (a, b) => b.degree - a.degree || a.title.localeCompare(b.title)
+    )
+  }, [graphData.nodes, searchQuery])
+
+  const selectedNodeConnections = useMemo(() => {
+    if (!selectedNode) return []
+    const nodeById = new Map(graphData.nodes.map((node) => [node.id, node]))
+    return graphData.edges
+      .filter((edge) => edge.source === selectedNode.id || edge.target === selectedNode.id)
+      .map((edge) => {
+        const neighborId = edge.source === selectedNode.id ? edge.target : edge.source
+        const simNeighbor = simRef.current.nodeMap.get(neighborId) || nodeById.get(neighborId)
+        return simNeighbor
+          ? {
+              edge,
+              neighbor: simNeighbor,
+              label:
+                edge.label ||
+                (edge.kind === 'relationship'
+                  ? 'Relationship'
+                  : edge.kind === 'reference'
+                    ? 'Reference'
+                    : 'Mention'),
+            }
+          : null
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+  }, [selectedNode, graphData.nodes, graphData.edges])
+
+  const focusNodeOnCanvas = useCallback((nodeId: string) => {
+    setSelectedNodeId(nodeId)
+    const simNode = simRef.current.nodeMap.get(nodeId)
+    if (simNode) {
+      const cam = cameraRef.current
+      const nextZoom = Math.max(cam.zoom, 0.9)
+      cameraRef.current = {
+        panX: -simNode.x * nextZoom,
+        panY: -simNode.y * nextZoom,
+        zoom: nextZoom,
+      }
+      setZoomDisplay(Math.round(nextZoom * 100))
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (!prefersReducedMotion) {
+        simRef.current.reheat(0.15)
+      }
+      wakeAnimationRef.current()
+    }
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (displayOpen) {
+        setDisplayOpen(false)
+      } else if (listOpen) {
+        setListOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [displayOpen, listOpen])
+
+  const liveMessage = useMemo(() => {
+    if (!selectedNode) return ''
+    const kindLabel = CATEGORY_MAP[selectedNode.kind].label.replace(/s$/, '')
+    const connText =
+      selectedNode.degree === 1 ? '1 connection' : `${selectedNode.degree} connections`
+    return `Selected ${selectedNode.title}, ${kindLabel}, ${connText}.`
+  }, [selectedNode])
+
   const isObsidian = prefs.themeMode === 'obsidian'
   const hudClass = isObsidian
     ? 'border-white/10 bg-[#1a1c22]/90 text-zinc-100 backdrop-blur-md shadow-xl'
@@ -1056,10 +1139,14 @@ export default function RelationshipGraphView() {
         isObsidian ? 'bg-[#131417]' : 'bg-[#f6f3ec]'
       )}
     >
+      <div className="sr-only" aria-live="polite" role="status">
+        {liveMessage}
+      </div>
       {/* Main Canvas */}
       <div ref={containerRef} className="relative flex-1 min-h-0 w-full">
         <canvas
           ref={canvasRef}
+          aria-label={`Story Web graph with ${graphData.nodes.length} nodes and ${graphData.edges.length} connections. Use the List button for keyboard navigation.`}
           style={{ cursor: cursorStyle, display: 'block' }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -1192,8 +1279,29 @@ export default function RelationshipGraphView() {
             </button>
 
             <button
+              id="story-web-toggle-list"
+              type="button"
+              aria-pressed={listOpen}
+              aria-controls="story-web-accessible-panel"
+              onClick={() => setListOpen((o) => !o)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
+                listOpen
+                  ? isObsidian
+                    ? 'border-violet-400/60 bg-violet-500/25 text-violet-100'
+                    : 'border-[hsl(var(--brand-green))] bg-[hsl(var(--brand-green-bg))] text-[hsl(var(--brand-green))]'
+                  : cn(hudClass, isObsidian ? 'hover:bg-white/5' : 'hover:bg-surface-850')
+              )}
+              title="Toggle keyboard-accessible Story Web directory"
+            >
+              <List className="h-3.5 w-3.5" />
+              List
+            </button>
+
+            <button
               type="button"
               onClick={() => setDisplayOpen((o) => !o)}
+              aria-expanded={displayOpen}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
                 displayOpen
@@ -1208,6 +1316,187 @@ export default function RelationshipGraphView() {
             </button>
           </div>
         </div>
+
+        {/* Keyboard-Accessible Story Web Directory Panel */}
+        {listOpen && (
+          <aside
+            id="story-web-accessible-panel"
+            aria-label="Story Web directory"
+            className={cn(
+              'absolute left-3 top-14 z-20 flex max-h-[calc(100%-7.5rem)] w-80 flex-col overflow-hidden rounded-xl border text-xs',
+              hudClass
+            )}
+          >
+            <div className="flex items-center justify-between border-b border-current/10 px-3 py-2.5">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider opacity-85">
+                  Story Web Directory
+                </div>
+                <div className="text-[11px] opacity-65">
+                  {accessibleNodes.length} {accessibleNodes.length === 1 ? 'node' : 'nodes'} · Use Arrow keys
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setListOpen(false)}
+                aria-label="Close Story Web directory"
+                className="rounded p-1 opacity-70 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-1 overflow-y-auto p-2" role="list" aria-label="Story Web nodes">
+              {accessibleNodes.length === 0 ? (
+                <div className="px-2 py-4 text-center text-[11px] opacity-65">
+                  No nodes match the current filter.
+                </div>
+              ) : (
+                accessibleNodes.map((node, index) => {
+                  const isSelected = selectedNodeId === node.id
+                  const kindLabel = CATEGORY_MAP[node.kind].label.replace(/s$/, '')
+                  return (
+                    <div key={node.id} role="listitem">
+                      <button
+                        ref={(el) => {
+                          listButtonRefs.current[node.id] = el
+                        }}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => focusNodeOnCanvas(node.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                            e.preventDefault()
+                            const nextIndex =
+                              e.key === 'ArrowDown'
+                                ? Math.min(accessibleNodes.length - 1, index + 1)
+                                : Math.max(0, index - 1)
+                            const nextNode = accessibleNodes[nextIndex]
+                            if (nextNode) {
+                              focusNodeOnCanvas(nextNode.id)
+                              listButtonRefs.current[nextNode.id]?.focus()
+                            }
+                          } else if (e.key === 'Home') {
+                            e.preventDefault()
+                            const firstNode = accessibleNodes[0]
+                            if (firstNode) {
+                              focusNodeOnCanvas(firstNode.id)
+                              listButtonRefs.current[firstNode.id]?.focus()
+                            }
+                          } else if (e.key === 'End') {
+                            e.preventDefault()
+                            const lastNode = accessibleNodes[accessibleNodes.length - 1]
+                            if (lastNode) {
+                              focusNodeOnCanvas(lastNode.id)
+                              listButtonRefs.current[lastNode.id]?.focus()
+                            }
+                          }
+                        }}
+                        className={cn(
+                          'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[hsl(var(--brand-green))]',
+                          isSelected
+                            ? isObsidian
+                              ? 'bg-violet-500/20 text-white'
+                              : 'bg-[hsl(var(--brand-green-bg))] text-surface-50'
+                            : isObsidian
+                              ? 'hover:bg-white/5'
+                              : 'hover:bg-surface-850'
+                        )}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ background: node.color }}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">{node.title}</span>
+                        <span className="shrink-0 text-[10px] opacity-65">
+                          {kindLabel} · {node.degree}
+                        </span>
+                      </button>
+                    </div>
+                  )
+                })
+              )}
+            </div>
+
+            {selectedNode && (
+              <div className="max-h-56 overflow-y-auto border-t border-current/10 p-3 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold">{selectedNode.title}</div>
+                    <div className="text-[11px] opacity-65">
+                      {CATEGORY_MAP[selectedNode.kind].label.replace(/s$/, '')} · {selectedNode.degree}{' '}
+                      {selectedNode.degree === 1 ? 'connection' : 'connections'}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {selectedNode.kind === 'character' && characters.length >= 2 && (
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        onClick={() => openAddRelationshipModal(selectedNode.entityId)}
+                      >
+                        Add Relationship
+                      </Button>
+                    )}
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      onClick={() => openTab(selectedNode.entityId, selectedNode.kind, selectedNode.title)}
+                    >
+                      Open
+                    </Button>
+                  </div>
+                </div>
+
+                {selectedNodeConnections.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider opacity-60">
+                      Connections
+                    </div>
+                    {selectedNodeConnections.map(({ edge, neighbor, label }) => (
+                      <div
+                        key={edge.id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-current/10 px-2 py-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            focusNodeOnCanvas(neighbor.id)
+                            listButtonRefs.current[neighbor.id]?.focus()
+                          }}
+                          className="min-w-0 flex-1 truncate text-left hover:underline focus:outline-none focus:underline"
+                        >
+                          <span className="font-medium">{neighbor.title}</span>
+                          <span className="ml-1.5 text-[10px] opacity-65">({label})</span>
+                        </button>
+                        {edge.kind === 'relationship' && edge.relationship && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const rel = edge.relationship!
+                              setEditModal({
+                                rel,
+                                isNew: false,
+                                sourceId: rel.source_character_id,
+                                targetId: rel.target_character_id,
+                                type: rel.relationship_type,
+                                history: rel.history || '',
+                                currentState: rel.current_state || '',
+                              })
+                            }}
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-[hsl(var(--brand-green))] hover:bg-[hsl(var(--brand-green-bg))]"
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </aside>
+        )}
 
         {/* Obsidian-style Display & Forces Popover */}
         {displayOpen && (
@@ -1706,9 +1995,28 @@ export default function RelationshipGraphView() {
 
             <div className="flex items-center gap-2 pt-2">
               {!editModal.isNew && (
-                <Button variant="danger" size="md" onClick={deleteRelationship}>
-                  Delete
-                </Button>
+                editModal.confirmingDelete ? (
+                  <div className="flex items-center gap-1.5">
+                    <Button variant="danger" size="md" onClick={deleteRelationship}>
+                      Confirm Delete
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={() => setEditModal((m) => m && { ...m, confirmingDelete: false })}
+                    >
+                      Keep
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="danger"
+                    size="md"
+                    onClick={() => setEditModal((m) => m && { ...m, confirmingDelete: true })}
+                  >
+                    Delete
+                  </Button>
+                )
               )}
               <div className="flex-1" />
               <Button variant="secondary" size="md" onClick={() => setEditModal(null)}>

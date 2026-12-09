@@ -13,16 +13,22 @@ This document tracks open limitations and recently resolved issues. Verification
 - Deployed Supabase RLS policies require live-environment verification by whoever hosts a Supabase backend.
 
 ### BUILD-01 Cross-platform installer packaging & code signing
-- Windows x64 unpacked packaging (`electron-builder --win --x64 --dir`) and live packaged `Write Your Thoughts.exe` E2E passed on Electron `45.6.1`, and CI runs lint, typecheck, test, and build on `ubuntu-latest` and `windows-latest`.
-- Code signing certificates, full Windows NSIS installer execution (`dist:win`), and macOS/Linux installer packaging have not yet been run on clean release runners.
+- Windows x64 NSIS packaging (`npm run dist:win` producing `Write Your Thoughts Setup 1.0.0.exe`), `win-unpacked` license/resource checks, novel-scale benchmark (`app/scripts/qualify-windows-beta.mjs`), and 2-session live packaged `Write Your Thoughts.exe` CDP E2E passed on Electron `45.6.1`, and CI runs lint, typecheck, test, and build on `ubuntu-latest` and `windows-latest`. See [Release Qualification](RELEASE_QUALIFICATION.md).
+- The Windows installer is currently unsigned (SmartScreen prompts apply without a signing certificate); interactive NSIS install/upgrade execution on a separate clean Windows machine and macOS/Linux installer packaging remain manual release steps.
 
 ### AI-01 Provider and playback variability
 - Optional hosted and local AI features depend on the configured provider, installed models, and network/loopback availability.
+- The default distribution excludes the optional Kokoro native runtime. Neural playback/WAV export require both runtime and voice files; `kokoro:status` reports their presence separately. Downloads are blocked without the runtime. Presence checks do not guarantee native ABI/model validity; startup can still fail. Installed System Voices provide the separate local read-aloud path.
 - Kokoro preview and chapter WAV export process different passage boundaries, and installed system voices vary by OS.
 
 ### MAP-01 Large maps and raster imports
 - In-memory map undo history is capped at 40 steps, and painted map JSON files are capped at 50 MB per map (`<userData>/map-data/<mapId>.json`).
 - Terrain-aware road classification reads authored vector/painted layers and stamps; for imported raster images, choose a manual road texture. See [Map Editor](modules/MAP_EDITOR.md) and [map asset credits](../assets/maps/LICENSES.md).
+
+### IMPORT-01 Document budgets and partial saves
+- Document imports have shared input/expanded-byte, archive-entry, document, section and PDF-page limits. See [Manuscript and audio](modules/MANUSCRIPT_AND_AUDIO.md#limits-cancellation-and-partial-outcomes) for exact defaults. ZIP64/multi-disk archives remain unsupported; split larger exports into smaller batches.
+- Reading cancellation is cooperative around bounded streams and parser phases; synchronous DOM/text transformations may finish before cancellation is observed. PDF internals and total renderer RAM are not bounded solely by these byte limits.
+- Saving stops after the current item settles. Existing IPC creates and fills some entities in multiple operations, so failed or unconfirmed writes can leave partial records. Those items require review in the destination and are excluded from automatic retries; completed records are kept. Importing is not a whole-batch database transaction.
 
 ---
 

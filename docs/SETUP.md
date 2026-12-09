@@ -24,7 +24,7 @@
    ```bash
    npm run lint        # ESLint (--max-warnings 0)
    npm run typecheck   # Renderer (tsconfig.json) + Main/Preload (tsconfig.node.json)
-   npm test            # 54-suite offline smoke & regression suite (app/tests/smoke.test.mjs)
+   npm test            # Offline smoke and regression checks (app/tests/smoke.test.mjs)
    npm run build       # Production Electron bundles in app/out/
    npm run preview     # Preview the built bundles in Electron
    ```
@@ -36,7 +36,7 @@ From `app/`:
 - **Unpacked Windows dry-run:** `npx electron-builder --win --x64 --dir` (outputs `app/dist/win-unpacked/`)
 - **Windows x64 NSIS installer:** `npm run dist:win` (outputs `app/dist/`)
 
-Kokoro offline voice models are downloaded on demand inside **Settings → Optional Tools** rather than bundled into the installer.
+The default MIT build uses installed System Voices for offline read aloud and excludes the optional Kokoro runtime. WAV export requires that runtime plus voice files; a voice-pack download alone cannot enable it. **Settings → Optional Tools** checks runtime and model presence separately and blocks downloads when the runtime is missing.
 
 ## Optional Services
 
@@ -50,7 +50,9 @@ AI features are **off by default (AI-Free Mode)**. To opt in, open **Settings �
 
 - **Ollama / LM Studio:** Install from the official website, pull a local model, and test the loopback connection (`127.0.0.1` / `localhost`).
 - **ComfyUI (AI Chat images):** Install a local ComfyUI runtime and checkpoint, then configure **AI Chat → Image setup**.
-- **Kokoro Offline Voices (Not Bundled in Default MIT Build):** The default MIT distribution uses native OS System Voices and omits `sherpa-onnx-node` (whose prebuilt binaries link GPL-3.0 `espeak-ng`). For personal local builds, you may install `sherpa-onnx-node` separately and download the voice pack via **Settings → Optional Tools** or `npm run setup:kokoro` in `app/`.
+- **Kokoro Offline Voices (Personal Source Builds):** The default MIT distribution omits `sherpa-onnx-node` (whose prebuilt binaries link GPL-3.0 `espeak-ng`). For a personal local build, install a compatible optional runtime separately, restart the app, then use **Settings → Optional Tools → Check Status** before downloading the voice pack. `npm run setup:kokoro` downloads model files only; it does not install the runtime. Preview a voice before WAV export. No optional native dependency is installed or bundled automatically; redistribution of a modified build requires reviewing its dependency licenses.
+
+Provider API keys are stored locally and excluded from Write Your Thoughts cloud sync and portable archives. Hosted AI sends the selected inputs and key to the configured provider to authenticate the request. OS keychain encryption is used where available; see [Known issues](KNOWN_ISSUES.md#sec-01-os-keychain-fallback-and-cloud-rls) for the Linux fallback. Third-party local runtimes may have their own download/network behavior.
 
 See [AI and Story Intelligence](modules/AI_AND_STORY_INTELLIGENCE.md) and [Manuscript and Audio](modules/MANUSCRIPT_AND_AUDIO.md) for details.
 

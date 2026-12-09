@@ -9,7 +9,7 @@ import {
   Archive, Settings, Key, Palette, Bot, Loader2, ArrowLeft, Download,
   Puzzle, Cloud, UploadCloud, DownloadCloud, User, ChevronDown, Volume2,
   Package, ShieldAlert, Terminal, HardDrive, SpellCheck2, Camera,
-  Image as ImageIcon, Trash2, Upload
+  Image as ImageIcon, Trash2, Upload, RotateCcw, BookOpen
 } from 'lucide-react'
 import { LOCAL_GUEST_USER_ID } from '../../../../shared/localMode'
 import ExportModal from '../../components/export/ExportModal'
@@ -17,13 +17,13 @@ import Modal from '../../components/ui/Modal'
 import { authService } from '../../services/authService'
 import { deleteImage, uploadImage } from '../../services/storageService'
 import { getDashboardCover, saveLocalDashboardCover } from '../../services/dashboardBackground'
-import { ProviderSettings, AIProvider } from '../../types'
+import { ProviderSettings, AIProvider, DeletedBook } from '../../types'
 import { ProviderFactory } from '../../services/ai/ProviderFactory'
 import { isLocalAIProvider, resolveAISettings } from '../../services/ai/configuration'
 import ReadAloudSettings from './ReadAloudSettings'
 import OptionalToolsSettings, { CopyCommand } from './OptionalToolsSettings'
 import AppearanceSettings from './AppearanceSettings'
-import { Button, Input, SectionCard, Select, Switch, Textarea } from '../../components/ui/primitives'
+import { Button, ConfirmModal, Input, SectionCard, Select, Switch, Textarea } from '../../components/ui/primitives'
 import { ThemeFrameOverlay } from '../../components/ui/ThemeFrameOverlay'
 import { cn } from '../../utils'
 
@@ -36,7 +36,7 @@ export interface PluginInfo {
   enabled: boolean
 }
 
-type SettingsCategory = 'profile' | 'appearance' | 'ai' | 'optional-tools' | 'read-aloud' | 'cloud' | 'export' | 'plugins'
+type SettingsCategory = 'profile' | 'appearance' | 'ai' | 'optional-tools' | 'read-aloud' | 'backups' | 'cloud' | 'export' | 'recycle-bin' | 'plugins'
 
 const categories: ReadonlyArray<{ id: SettingsCategory; label: string; Icon: typeof User; badge?: string }> = [
   { id: 'profile', label: 'Profile', Icon: User },
@@ -44,8 +44,10 @@ const categories: ReadonlyArray<{ id: SettingsCategory; label: string; Icon: typ
   { id: 'ai', label: 'AI & Models', Icon: Bot },
   { id: 'optional-tools', label: 'Optional Tools', Icon: Package, badge: 'Optional' },
   { id: 'read-aloud', label: 'Read Aloud', Icon: Volume2 },
-  { id: 'cloud', label: 'Cloud Sync & Backup', Icon: Cloud },
+  { id: 'backups', label: 'Local Backups', Icon: Archive },
+  { id: 'cloud', label: 'Cloud Sync', Icon: Cloud, badge: 'Optional' },
   { id: 'export', label: 'Export Book', Icon: Download },
+  { id: 'recycle-bin', label: 'Recycle Bin', Icon: Trash2 },
   { id: 'plugins', label: 'Plugins', Icon: Puzzle, badge: 'Experimental' },
 ]
 
@@ -154,10 +156,108 @@ export default function SettingsPage() {
   const [isTestingConnection, setIsTestingConnection] = useState(false)
   const [selectedBookId, setSelectedBookId] = useState(books.length > 0 ? books[0].id : '')
   const [plugins, setPlugins] = useState<PluginInfo[]>([])
+  const [deletedBooks, setDeletedBooks] = useState<DeletedBook[]>([])
+  const [isLoadingTrash, setIsLoadingTrash] = useState(false)
+  const [restoringBookId, setRestoringBookId] = useState<string | null>(null)
+  const [deletingForeverId, setDeletingForeverId] = useState<string | null>(null)
+  const [confirmPermanentDeleteBook, setConfirmPermanentDeleteBook] = useState<DeletedBook | null>(null)
+  const [permanentDeleteConfirmText, setPermanentDeleteConfirmText] = useState('')
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
+  const [emptyTrashConfirmText, setEmptyTrashConfirmText] = useState('')
+  const [isEmptyingTrash, setIsEmptyingTrash] = useState(false)
+  const [confirmRestoreArchive, setConfirmRestoreArchive] = useState(false)
+  const [confirmRestoreCloud, setConfirmRestoreCloud] = useState(false)
+  const [confirmDeletePlugin, setConfirmDeletePlugin] = useState<PluginInfo | null>(null)
+  const [isDeletingPlugin, setIsDeletingPlugin] = useState(false)
 
   useEffect(() => {
     window.api.plugins.getAll().then(setPlugins)
   }, [])
+
+  useEffect(() => {
+    const activeUserId = user?.id
+    if (!activeUserId) {
+      setDeletedBooks([])
+      return
+    }
+    let cancelled = false
+    setIsLoadingTrash(true)
+    window.api.books
+      .getDeleted(activeUserId)
+      .then((rows: DeletedBook[]) => {
+        if (!cancelled) setDeletedBooks(Array.isArray(rows) ? rows : [])
+      })
+      .catch((err: unknown) => {
+        console.error('Failed to load Recycle Bin:', err)
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingTrash(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id, activeCategory])
+
+  const handleRestoreDeletedBook = async (book: DeletedBook) => {
+    if (!user?.id) return
+    setRestoringBookId(book.id)
+    try {
+      const restored = await window.api.books.restore(book.id)
+      if (!restored) {
+        addToast(`Could not restore "${book.title}".`, 'error')
+        return
+      }
+      const refreshedBooks = (await window.api.books.getAll(user.id)) as any[]
+      useWorkspaceStore.getState().setBooks(refreshedBooks || [])
+      setDeletedBooks((prev) => prev.filter((item) => item.id !== book.id))
+      addToast(`Restored "${book.title}" to your library`, 'success')
+      if (!isGuest && navigator.onLine) {
+        import('../../services/syncService').then(({ syncService }) => {
+          syncService.processSyncQueue().catch((e) => console.error('Cloud sync after restore failed', e))
+        })
+      }
+    } catch (err: any) {
+      addToast(err?.message || `Failed to restore "${book.title}".`, 'error')
+    } finally {
+      setRestoringBookId(null)
+    }
+  }
+
+  const handlePermanentDeleteBook = async (book: DeletedBook) => {
+    setDeletingForeverId(book.id)
+    try {
+      await window.api.books.permanentDelete(book.id)
+      setDeletedBooks((prev) => prev.filter((item) => item.id !== book.id))
+      setConfirmPermanentDeleteBook(null)
+      setPermanentDeleteConfirmText('')
+      addToast(`Permanently deleted "${book.title}"`, 'info')
+    } catch (err: any) {
+      addToast(err?.message || `Failed to permanently delete "${book.title}".`, 'error')
+    } finally {
+      setDeletingForeverId(null)
+    }
+  }
+
+  const handleEmptyRecycleBin = async () => {
+    if (!user?.id) return
+    setIsEmptyingTrash(true)
+    try {
+      const res = await window.api.books.emptyTrash(user.id)
+      setDeletedBooks([])
+      setConfirmEmptyTrash(false)
+      setEmptyTrashConfirmText('')
+      addToast(
+        res?.deletedCount
+          ? `Emptied Recycle Bin (${res.deletedCount} ${res.deletedCount === 1 ? 'book' : 'books'} permanently deleted)`
+          : 'Recycle Bin emptied',
+        'info'
+      )
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to empty Recycle Bin.', 'error')
+    } finally {
+      setIsEmptyingTrash(false)
+    }
+  }
 
   const isDirty = Boolean(
     displayName !== (user?.user_metadata?.display_name ?? '') ||
@@ -390,6 +490,11 @@ export default function SettingsPage() {
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate">{label}</span>
+                {id === 'recycle-bin' && deletedBooks.length > 0 && (
+                  <span className="shrink-0 rounded-full border border-danger-500/30 bg-danger-500/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-danger-400">
+                    {deletedBooks.length}
+                  </span>
+                )}
                 {badge && (
                   <span
                     className={cn(
@@ -703,7 +808,7 @@ export default function SettingsPage() {
                           <strong>Publishing &amp; contest rules:</strong> Many literary magazines, writing competitions, and publishers forbid AI-generated text or require disclosure. Keep manuscripts AI-free if submitting under strict human-authorship guidelines.
                         </li>
                         <li>
-                          <strong>Local vs. cloud privacy:</strong> Local models (<strong>Ollama</strong> / <strong>LM Studio</strong>) stay completely offline on your computer; cloud API keys never leave this device and are scrubbed from cloud sync and backups.
+                          <strong>Local vs. cloud privacy:</strong> Local AI requests go to your configured local service; initial model downloads need internet access. Hosted AI requests send the selected text, story context or images and your API key to the chosen provider. Keys are stored on this device and excluded from Write Your Thoughts cloud sync and portable backups. OS keychain encryption is used where available.
                         </li>
                       </ul>
                     </div>
@@ -1078,16 +1183,27 @@ export default function SettingsPage() {
               </div>
             )}
 
-            {activeCategory === 'cloud' && (
+            {activeCategory === 'backups' && (
               <>
                 <SectionCard
                   title="Portable Workspace Archive (.wyt)"
-                  description="Export or restore a complete offline backup containing your SQLite database, painted Fantasy Maps, and imported map artwork. AI API keys are excluded."
+                  description="Export or restore a complete offline backup of your entire Write Your Thoughts workspace — no cloud account required."
                   icon={Archive}
                 >
+                  <div className="mb-4 rounded-xl border border-[hsl(var(--studio-edge))] bg-surface-950/60 p-3.5 text-xs leading-relaxed text-surface-300 space-y-1.5">
+                    <p>
+                      <strong className="text-surface-100">Included in .wyt backup:</strong> Local SQLite database (all books, chapters, version history, Story Bible, timelines, and Recycle Bin), painted Fantasy Maps, imported map artwork, and custom workspace themes.
+                    </p>
+                    <p>
+                      <strong className="text-surface-100">Excluded:</strong> Device-only AI API keys (scrubbed and compacted before export) and local AI Chat history.
+                    </p>
+                    <p className="text-surface-400">
+                      Restoring validates the archive first and automatically saves a pre-restore SQLite safety copy before replacing local files.
+                    </p>
+                  </div>
                   <div className="flex flex-wrap gap-3">
                     <Button
-                      variant="secondary"
+                      variant="primary"
                       size="md"
                       className="flex-1"
                       disabled={isExportingArchive || isImportingArchive}
@@ -1120,33 +1236,41 @@ export default function SettingsPage() {
                       size="md"
                       className="flex-1"
                       disabled={isExportingArchive || isImportingArchive}
-                      onClick={async () => {
-                        if (!confirm('Restore from a .wyt archive? This will replace your current local database and restore packaged map files (a pre-restore SQLite backup will be saved automatically).')) return
-                        setIsImportingArchive(true)
-                        try {
-                          const res = await window.api.archive.importWorkspace()
-                          if (res.canceled) return
-                          if (res.success) {
-                            addToast(
-                              `Workspace restored (${res.restoredMapData ?? 0} maps, ${res.restoredMapImages ?? 0} map images). Reloading…`,
-                              'success'
-                            )
-                            setTimeout(() => window.location.reload(), 1200)
-                          } else {
-                            addToast('Archive restore failed.', 'error')
-                          }
-                        } catch (err: any) {
-                          addToast(err?.message || 'Archive restore failed.', 'error')
-                        } finally {
-                          setIsImportingArchive(false)
-                        }
-                      }}
+                      onClick={() => setConfirmRestoreArchive(true)}
                     >
                       {isImportingArchive ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
                       {isImportingArchive ? 'Restoring Archive…' : 'Restore from Archive (.wyt)'}
                     </Button>
                   </div>
                 </SectionCard>
+
+                <SectionCard
+                  title="Automatic Daily Local Backups"
+                  description="Your SQLite database is saved atomically on disk and automatically rotated into a 5-day local backup history under your app data folder."
+                  icon={HardDrive}
+                >
+                  <p className="text-xs leading-relaxed text-surface-400">
+                    Automatic daily copies protect your manuscripts and Story Bible on this machine. Use <strong className="text-surface-200">Export Full Backup (.wyt)</strong> above whenever you want a single portable file to copy to an external drive or move to another computer (including painted maps and custom themes).
+                  </p>
+                </SectionCard>
+              </>
+            )}
+
+            {activeCategory === 'cloud' && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[hsl(var(--studio-edge))] bg-surface-950/60 px-4 py-3 text-xs text-surface-300">
+                  <p className="min-w-0 flex-1 leading-relaxed">
+                    <strong className="text-surface-100">Looking for complete offline backups?</strong> Cloud sync &amp; cloud snapshots cover SQLite text records only — painted maps, map images, and custom themes stay on this device and are included in <strong className="text-surface-100">Local Backups (.wyt)</strong>.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setActiveCategory('backups')}
+                  >
+                    <Archive className="h-3.5 w-3.5" />
+                    Open Local Backups
+                  </Button>
+                </div>
 
                 {!isGuest && guestBookCount > 0 && (
                   <SectionCard
@@ -1209,8 +1333,8 @@ export default function SettingsPage() {
                   </SectionCard>
                 ) : (
                 <SectionCard
-                  title="Cloud Backup & Restore"
-                  description="Your data automatically syncs in real-time. Use snapshots for emergency disaster recovery."
+                  title="Cloud Database Snapshot (DB Only)"
+                  description="Upload or restore an emergency SQLite snapshot in your connected cloud account. Painted maps, map images, custom themes, and AI API keys remain local."
                   icon={Cloud}
                 >
                 <div className="flex flex-wrap gap-3">
@@ -1240,22 +1364,7 @@ export default function SettingsPage() {
                     size="md"
                     className="flex-1"
                     disabled={isBackingUp || isRestoring}
-                    onClick={async () => {
-                      if (!confirm('Are you sure? This will OVERWRITE your current local database with the cloud backup. All unsynced local changes will be lost.')) return
-                      setIsRestoring(true)
-                      try {
-                        const { syncService } = await import('../../services/syncService')
-                        const result = await syncService.restoreDatabaseFromCloud()
-                        if (result.success) {
-                          addToast('Database restored! Reloading…', 'success')
-                          setTimeout(() => window.location.reload(), 1500)
-                        } else {
-                          addToast(result.error || 'Restore failed', 'error')
-                        }
-                      } finally {
-                        setIsRestoring(false)
-                      }
-                    }}
+                    onClick={() => setConfirmRestoreCloud(true)}
                   >
                     {isRestoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <DownloadCloud className="h-4 w-4" />}
                     {isRestoring ? 'Restoring…' : 'Restore from Cloud'}
@@ -1290,6 +1399,125 @@ export default function SettingsPage() {
               </SectionCard>
             )}
 
+            {activeCategory === 'recycle-bin' && (
+              <SectionCard
+                title="Recycle Bin"
+                description="Books you delete are kept here instead of being erased right away. Restore any book with all its chapters, maps, timelines, and Story Bible records intact, or permanently delete it to free up disk space."
+                icon={Trash2}
+              >
+                {isLoadingTrash ? (
+                  <div className="flex items-center justify-center gap-2 py-8 text-sm text-surface-400">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading Recycle Bin…
+                  </div>
+                ) : deletedBooks.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[hsl(var(--studio-edge))] bg-surface-950/40 px-4 py-10 text-center">
+                    <Trash2 className="mb-2.5 h-8 w-8 text-surface-500/70" />
+                    <p className="text-sm font-medium text-surface-200">Recycle Bin is empty</p>
+                    <p className="mt-1 max-w-sm text-xs text-surface-400">
+                      Deleted books appear here so you can recover accidental deletions at any time.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[hsl(var(--studio-edge)/0.75)] pb-3">
+                      <p className="text-xs text-surface-400">
+                        {deletedBooks.length} deleted {deletedBooks.length === 1 ? 'book' : 'books'} waiting in the Recycle Bin
+                      </p>
+                      <Button
+                        variant="danger"
+                        size="xs"
+                        disabled={isEmptyingTrash || Boolean(restoringBookId) || Boolean(deletingForeverId)}
+                        onClick={() => {
+                          setEmptyTrashConfirmText('')
+                          setConfirmEmptyTrash(true)
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Empty Recycle Bin
+                      </Button>
+                    </div>
+
+                    <ul className="space-y-2.5">
+                      {deletedBooks.map((book) => {
+                        const chapterCount = Number(book.chapter_count ?? 0)
+                        const wordCount = Number(book.word_count ?? 0)
+                        const deletedLabel = book.deleted_at
+                          ? new Date(book.deleted_at).toLocaleString(undefined, {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                            })
+                          : 'Recently'
+                        const isBusy = restoringBookId === book.id || deletingForeverId === book.id
+
+                        return (
+                          <li
+                            key={book.id}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[hsl(var(--studio-edge))] bg-surface-950/60 p-3.5"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              {book.cover_image ? (
+                                <img
+                                  src={book.cover_image}
+                                  alt=""
+                                  className="h-12 w-9 shrink-0 rounded-md border border-[hsl(var(--studio-edge))] object-cover"
+                                />
+                              ) : (
+                                <div className="flex h-12 w-9 shrink-0 items-center justify-center rounded-md border border-[hsl(var(--studio-edge))] bg-surface-900 text-surface-400">
+                                  <BookOpen className="h-4 w-4" />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h3 className="truncate text-sm font-semibold text-surface-100">{book.title}</h3>
+                                  {book.genre && (
+                                    <span className="rounded-full border border-[hsl(var(--studio-edge))] bg-surface-900 px-2 py-0.5 text-[10px] font-medium text-surface-400">
+                                      {book.genre}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-xs text-surface-400">
+                                  {chapterCount} {chapterCount === 1 ? 'chapter' : 'chapters'} · {wordCount.toLocaleString()} {wordCount === 1 ? 'word' : 'words'} · Deleted {deletedLabel}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                              <Button
+                                variant="secondary"
+                                size="xs"
+                                disabled={isBusy || isEmptyingTrash}
+                                onClick={() => handleRestoreDeletedBook(book)}
+                              >
+                                {restoringBookId === book.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                )}
+                                {restoringBookId === book.id ? 'Restoring…' : 'Restore'}
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="xs"
+                                disabled={isBusy || isEmptyingTrash}
+                                onClick={() => {
+                                  setPermanentDeleteConfirmText('')
+                                  setConfirmPermanentDeleteBook(book)
+                                }}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete Forever
+                              </Button>
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </SectionCard>
+            )}
+
             {activeCategory === 'plugins' && (
               <SectionCard title="Plugins (Experimental)" description="Experimental preview: load custom local .js plugins from your plugins directory. Plugin sandboxing is not yet enforced—only add trusted scripts." icon={Puzzle}>
                 {plugins.length === 0 ? (
@@ -1305,10 +1533,7 @@ export default function SettingsPage() {
                         <Button
                           variant="danger"
                           size="xs"
-                          onClick={async () => {
-                            await window.api.plugins.delete(p.id)
-                            setPlugins(await window.api.plugins.getAll())
-                          }}
+                          onClick={() => setConfirmDeletePlugin(p)}
                         >
                           Delete
                         </Button>
@@ -1330,6 +1555,217 @@ export default function SettingsPage() {
           book={books.find(b => b.id === selectedBookId)!}
         />
       )}
+
+      {/* Confirm Permanent Delete (Single Book — Type-to-Confirm) */}
+      <Modal
+        isOpen={Boolean(confirmPermanentDeleteBook)}
+        onClose={() => {
+          if (deletingForeverId) return
+          setConfirmPermanentDeleteBook(null)
+          setPermanentDeleteConfirmText('')
+        }}
+        title="Delete Book Forever"
+        size="sm"
+      >
+        {confirmPermanentDeleteBook && (
+          <div className="space-y-4">
+            <p className="text-sm text-surface-300">
+              Permanently delete <strong className="text-surface-100">&ldquo;{confirmPermanentDeleteBook.title}&rdquo;</strong> and all of its chapters, maps, timelines, and Story Bible records? This cannot be undone.
+            </p>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-surface-400">
+                Type <span className="font-semibold text-surface-100">{confirmPermanentDeleteBook.title}</span> to confirm:
+              </label>
+              <Input
+                type="text"
+                value={permanentDeleteConfirmText}
+                onChange={(e) => setPermanentDeleteConfirmText(e.target.value)}
+                placeholder={confirmPermanentDeleteBook.title}
+                autoFocus
+                onKeyDown={(e) => {
+                  if (
+                    e.key === 'Enter' &&
+                    permanentDeleteConfirmText.trim() === confirmPermanentDeleteBook.title.trim() &&
+                    !deletingForeverId
+                  ) {
+                    void handlePermanentDeleteBook(confirmPermanentDeleteBook)
+                  }
+                }}
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={Boolean(deletingForeverId)}
+                onClick={() => {
+                  setConfirmPermanentDeleteBook(null)
+                  setPermanentDeleteConfirmText('')
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="md"
+                disabled={
+                  Boolean(deletingForeverId) ||
+                  permanentDeleteConfirmText.trim() !== confirmPermanentDeleteBook.title.trim()
+                }
+                onClick={() => handlePermanentDeleteBook(confirmPermanentDeleteBook)}
+              >
+                {deletingForeverId === confirmPermanentDeleteBook.id ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                {deletingForeverId === confirmPermanentDeleteBook.id ? 'Deleting…' : 'Delete Forever'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Confirm Empty Recycle Bin (Type-to-Confirm) */}
+      <Modal
+        isOpen={confirmEmptyTrash}
+        onClose={() => {
+          if (isEmptyingTrash) return
+          setConfirmEmptyTrash(false)
+          setEmptyTrashConfirmText('')
+        }}
+        title="Empty Recycle Bin"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-surface-300">
+            Permanently delete all {deletedBooks.length} {deletedBooks.length === 1 ? 'book' : 'books'} in the Recycle Bin along with their chapters, maps, timelines, and Story Bible records? This cannot be undone.
+          </p>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-surface-400">
+              Type <span className="font-semibold text-surface-100">EMPTY</span> to confirm:
+            </label>
+            <Input
+              type="text"
+              value={emptyTrashConfirmText}
+              onChange={(e) => setEmptyTrashConfirmText(e.target.value)}
+              placeholder="EMPTY"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && emptyTrashConfirmText.trim().toUpperCase() === 'EMPTY' && !isEmptyingTrash) {
+                  void handleEmptyRecycleBin()
+                }
+              }}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={isEmptyingTrash}
+              onClick={() => {
+                setConfirmEmptyTrash(false)
+                setEmptyTrashConfirmText('')
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="md"
+              disabled={isEmptyingTrash || emptyTrashConfirmText.trim().toUpperCase() !== 'EMPTY'}
+              onClick={handleEmptyRecycleBin}
+            >
+              {isEmptyingTrash ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+              {isEmptyingTrash ? 'Emptying…' : 'Empty Recycle Bin'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Confirm Restore from .wyt Archive */}
+      <ConfirmModal
+        isOpen={confirmRestoreArchive}
+        onClose={() => !isImportingArchive && setConfirmRestoreArchive(false)}
+        title="Restore from Archive (.wyt)"
+        message="This will replace your current local database and restore packaged map files and custom themes from the archive you choose. AI API keys and local AI Chat history are not stored in .wyt archives. A pre-restore SQLite safety copy will be saved automatically."
+        confirmLabel="Choose Archive & Restore"
+        busy={isImportingArchive}
+        onConfirm={async () => {
+          setIsImportingArchive(true)
+          try {
+            const res = await window.api.archive.importWorkspace()
+            setConfirmRestoreArchive(false)
+            if (res.canceled) return
+            if (res.success) {
+              addToast(
+                `Workspace restored (${res.restoredMapData ?? 0} maps, ${res.restoredMapImages ?? 0} map images). Reloading…`,
+                'success'
+              )
+              setTimeout(() => window.location.reload(), 1200)
+            } else {
+              addToast('Archive restore failed.', 'error')
+            }
+          } catch (err: any) {
+            setConfirmRestoreArchive(false)
+            addToast(err?.message || 'Archive restore failed.', 'error')
+          } finally {
+            setIsImportingArchive(false)
+          }
+        }}
+      />
+
+      {/* Confirm Restore from Cloud Snapshot */}
+      <ConfirmModal
+        isOpen={confirmRestoreCloud}
+        onClose={() => !isRestoring && setConfirmRestoreCloud(false)}
+        title="Restore from Cloud Backup"
+        message="This will overwrite your current local database with the cloud snapshot. Any unsynced local changes on this device will be lost."
+        confirmLabel="Overwrite Local Database"
+        busy={isRestoring}
+        onConfirm={async () => {
+          setIsRestoring(true)
+          try {
+            const { syncService } = await import('../../services/syncService')
+            const result = await syncService.restoreDatabaseFromCloud()
+            setConfirmRestoreCloud(false)
+            if (result.success) {
+              addToast('Database restored! Reloading…', 'success')
+              setTimeout(() => window.location.reload(), 1500)
+            } else {
+              addToast(result.error || 'Restore failed', 'error')
+            }
+          } finally {
+            setIsRestoring(false)
+          }
+        }}
+      />
+
+      {/* Confirm Delete Plugin */}
+      <ConfirmModal
+        isOpen={Boolean(confirmDeletePlugin)}
+        onClose={() => !isDeletingPlugin && setConfirmDeletePlugin(null)}
+        title="Delete Plugin"
+        message={
+          confirmDeletePlugin
+            ? `Permanently delete plugin "${confirmDeletePlugin.name}" from your local plugins folder? This cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Plugin"
+        busy={isDeletingPlugin}
+        onConfirm={async () => {
+          if (!confirmDeletePlugin) return
+          setIsDeletingPlugin(true)
+          try {
+            await window.api.plugins.delete(confirmDeletePlugin.id)
+            setPlugins(await window.api.plugins.getAll())
+            addToast(`Deleted plugin "${confirmDeletePlugin.name}"`, 'info')
+            setConfirmDeletePlugin(null)
+          } finally {
+            setIsDeletingPlugin(false)
+          }
+        }}
+      />
 
       {/* One-time AI Authorship & Originality Confirmation Modal */}
       <Modal

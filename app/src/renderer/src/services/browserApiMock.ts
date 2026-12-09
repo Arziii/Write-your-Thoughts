@@ -101,6 +101,20 @@ export function setupBrowserApiMock() {
         }
       }
 
+      if (prop === 'books') {
+        return {
+          getAll: async () => [],
+          getDeleted: async () => [],
+          getById: async () => null,
+          create: async (data: any) => ({ id: crypto.randomUUID(), ...data }),
+          update: async (data: any) => data,
+          delete: async () => ({ success: true }),
+          restore: async () => null,
+          permanentDelete: async () => ({ success: true }),
+          emptyTrash: async () => ({ success: true, deletedCount: 0 }),
+        }
+      }
+
       if (prop === 'maps') {
         return {
           list: async () => [],
@@ -115,6 +129,15 @@ export function setupBrowserApiMock() {
           saveFeatures: async ({ mapId, payload }: { mapId: string; payload: string }) => {
             localStorage.setItem(`wyt-parchment-map-${mapId}`, payload)
           },
+        }
+      }
+
+      if (prop === 'kokoro') {
+        return {
+          status: async () => ({ runtimeInstalled: false, modelInstalled: false }),
+          available: async () => false,
+          speak: async () => { throw new Error('Open the desktop app to use Kokoro.') },
+          cancel: async () => {},
         }
       }
 

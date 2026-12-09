@@ -15,7 +15,7 @@ export const referencePages = {
     linkRoles: ['Related', 'Source chapter'],
   },
   wiki: {
-    label: 'Wiki article', body: 'Article', artwork: null,
+    label: 'Wiki article', body: 'Article', artwork: 'Illustration',
     fields: ['Summary', 'Tags'],
     linkRoles: ['Related', 'Source chapter'],
   },

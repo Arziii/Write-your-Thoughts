@@ -1,11 +1,33 @@
 export type DraftImageStyle = 'line_sketch' | 'colored_draft' | 'reference_map'
 export type DraftDetailLevel = 'standard' | 'high'
+export type DraftIslandSensitivity = 'major' | 'standard' | 'fine'
 
 export type NormalizedPoint = { x: number; y: number }
+
+export type DraftTouchUpOp =
+  | { kind: 'brush'; mode: 'land' | 'water'; radius: number; points: NormalizedPoint[] }
+  | { kind: 'fill'; mode: 'land' | 'water'; point: NormalizedPoint; tolerance?: number }
+  | { kind: 'polygon'; mode: 'land' | 'water'; points: NormalizedPoint[] }
+
+export type DraftFillPreviewContext = {
+  data: Uint8ClampedArray
+  width: number
+  height: number
+  borderOceanRgb: [number, number, number]
+}
+
+export type DraftFillPreviewResult = {
+  polygon: NormalizedPoint[]
+  areaFraction: number
+  pixelCount: number
+  isSpill: boolean
+}
 
 export type ContourTraceGuidance = {
   imageStyle?: DraftImageStyle
   detail?: DraftDetailLevel
+  islandSensitivity?: DraftIslandSensitivity
+  touchUps?: DraftTouchUpOp[]
   waterSeeds?: NormalizedPoint[]
   landSeeds?: NormalizedPoint[]
   signal?: AbortSignal
@@ -554,7 +576,13 @@ type Component = {
   maxY: number
 }
 
-function extractComponents(mask: Uint8Array, w: number, h: number, minArea: number): Component[] {
+function extractComponents(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  minArea: number,
+  keepMask?: Uint8Array,
+): Component[] {
   const visited = new Uint8Array(mask.length)
   const queue = new Int32Array(mask.length)
   const components: Component[] = []
@@ -570,10 +598,12 @@ function extractComponents(mask: Uint8Array, w: number, h: number, minArea: numb
     let maxX = 0
     let minY = h
     let maxY = 0
+    let touchedKeep = false
 
     while (head < tail) {
       const idx = queue[head++]
       pixels.push(idx)
+      if (keepMask && keepMask[idx]) touchedKeep = true
       const x = idx % w
       const y = (idx - x) / w
       if (x < minX) minX = x
@@ -587,12 +617,406 @@ function extractComponents(mask: Uint8Array, w: number, h: number, minArea: numb
       if (y < h - 1 && mask[idx + w] && !visited[idx + w]) { visited[idx + w] = 1; queue[tail++] = idx + w }
     }
 
-    if (pixels.length >= minArea) {
+    if (pixels.length >= minArea || (touchedKeep && pixels.length >= 6)) {
       components.push({ pixels, minX, maxX, minY, maxY })
     }
   }
 
   return components.sort((a, b) => b.pixels.length - a.pixels.length)
+}
+
+function estimateBorderOceanRgb(data: Uint8ClampedArray, w: number, h: number): [number, number, number] {
+  const binCounts = new Map<number, { count: number; r: number; g: number; b: number }>()
+  const addBorderSample = (x: number, y: number) => {
+    const idx = (y * w + x) * 4
+    const r = data[idx]
+    const g = data[idx + 1]
+    const b = data[idx + 2]
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)
+    const entry = binCounts.get(key)
+    if (entry) {
+      entry.count++
+      entry.r += r
+      entry.g += g
+      entry.b += b
+    } else {
+      binCounts.set(key, { count: 1, r, g, b })
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    addBorderSample(x, 0)
+    addBorderSample(x, h - 1)
+  }
+  for (let y = 0; y < h; y++) {
+    addBorderSample(0, y)
+    addBorderSample(w - 1, y)
+  }
+  let topBin: { count: number; r: number; g: number; b: number } | null = null
+  for (const bin of binCounts.values()) {
+    if (!topBin || bin.count > topBin.count) topBin = bin
+  }
+  return topBin
+    ? [topBin.r / topBin.count, topBin.g / topBin.count, topBin.b / topBin.count]
+    : [34, 91, 128]
+}
+
+function sampleSeedRgb3x3(data: Uint8ClampedArray, w: number, h: number, sx: number, sy: number): [number, number, number] {
+  const samples: Array<[number, number, number, number]> = []
+  for (let dy = -1; dy <= 1; dy++) {
+    const y = sy + dy
+    if (y < 0 || y >= h) continue
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = sx + dx
+      if (x < 0 || x >= w) continue
+      const idx = (y * w + x) * 4
+      const r = data[idx]
+      const g = data[idx + 1]
+      const b = data[idx + 2]
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b
+      samples.push([r, g, b, lum])
+    }
+  }
+  if (samples.length === 0) {
+    const idx = (sy * w + sx) * 4
+    return [data[idx], data[idx + 1], data[idx + 2]]
+  }
+  // Sort by luminance and average the middle cluster to reject dark map text or coastline border outliers
+  samples.sort((a, b) => a[3] - b[3])
+  const start = samples.length >= 5 ? 1 : 0
+  const end = samples.length >= 5 ? samples.length - 1 : samples.length
+  let sr = 0
+  let sg = 0
+  let sb = 0
+  const count = end - start
+  for (let i = start; i < end; i++) {
+    sr += samples[i][0]
+    sg += samples[i][1]
+    sb += samples[i][2]
+  }
+  return [sr / count, sg / count, sb / count]
+}
+
+function computeSmartRegionFill(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  point: NormalizedPoint,
+  tolerance: number,
+  mode: 'land' | 'water',
+  borderOceanRgb: [number, number, number],
+): { pixels: number[]; minX: number; maxX: number; minY: number; maxY: number; areaFraction: number; isSpill: boolean } {
+  const total = w * h
+  const tol = Math.max(8, Math.min(70, tolerance))
+  const seedTolSq = tol * tol
+  const stepTolSq = Math.max(18, Math.round(tol * 0.85)) ** 2
+  const sx = Math.max(0, Math.min(w - 1, Math.round(point.x * (w - 1))))
+  const sy = Math.max(0, Math.min(h - 1, Math.round(point.y * (h - 1))))
+  const seedIdx = sy * w + sx
+  const [sr, sg, sb] = sampleSeedRgb3x3(data, w, h, sx, sy)
+
+  const [or, og, ob] = borderOceanRgb
+  const seedOceanDistSq = (sr - or) ** 2 + (sg - og) ** 2 + (sb - ob) ** 2
+  const seedIsOceanColor = seedOceanDistSq <= 18 * 18
+  const seedIsOceanBlue = isOceanBlue(sr, sg, sb)
+  const useOceanBarrier = mode === 'land' && !seedIsOceanColor
+  const maxFillPixels = Math.floor(total * (mode === 'land' ? 0.25 : 0.48))
+
+  const visited = new Uint8Array(total)
+  const queue = new Int32Array(total)
+  const filled: number[] = []
+  let minX = sx
+  let maxX = sx
+  let minY = sy
+  let maxY = sy
+  let head = 0
+  let tail = 0
+  visited[seedIdx] = 1
+  queue[tail++] = seedIdx
+
+  while (head < tail && filled.length < maxFillPixels) {
+    const idx = queue[head++]
+    filled.push(idx)
+    const x = idx % w
+    const y = (idx - x) / w
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+    const cr = data[idx * 4]
+    const cg = data[idx * 4 + 1]
+    const cb = data[idx * 4 + 2]
+
+    const tryNeighbor = (nIdx: number) => {
+      if (visited[nIdx]) return
+      const nr = data[nIdx * 4]
+      const ng = data[nIdx * 4 + 1]
+      const nb = data[nIdx * 4 + 2]
+      const dSeed = (nr - sr) ** 2 + (ng - sg) ** 2 + (nb - sb) ** 2
+      if (dSeed > seedTolSq) return
+      const dStep = (nr - cr) ** 2 + (ng - cg) ** 2 + (nb - cb) ** 2
+      if (dStep > stepTolSq) return
+      if (useOceanBarrier) {
+        const dOcean = (nr - or) ** 2 + (ng - og) ** 2 + (nb - ob) ** 2
+        if (dOcean <= 18 * 18 && dOcean * 2.1 < dSeed) return
+        if (!seedIsOceanBlue && isOceanBlue(nr, ng, nb) && dSeed > (tol * 0.55) ** 2) return
+      }
+      visited[nIdx] = 1
+      queue[tail++] = nIdx
+    }
+
+    if (x > 0) tryNeighbor(idx - 1)
+    if (x < w - 1) tryNeighbor(idx + 1)
+    if (y > 0) tryNeighbor(idx - w)
+    if (y < h - 1) tryNeighbor(idx + w)
+  }
+
+  // Close tiny enclosed interior holes (e.g. map text labels printed inside an island) within the tight bounding box
+  const bw = maxX - minX + 1
+  const bh = maxY - minY + 1
+  if (filled.length >= 12 && bw >= 3 && bh >= 3 && bw * bh <= 120000) {
+    const localMask = new Uint8Array(bw * bh)
+    for (const idx of filled) {
+      const lx = (idx % w) - minX
+      const ly = ((idx - (idx % w)) / w) - minY
+      localMask[ly * bw + lx] = 1
+    }
+    const outside = new Uint8Array(bw * bh)
+    const oq = new Int32Array(bw * bh)
+    let oHead = 0
+    let oTail = 0
+    const pushOutside = (li: number) => {
+      if (!outside[li] && !localMask[li]) {
+        outside[li] = 1
+        oq[oTail++] = li
+      }
+    }
+    for (let x = 0; x < bw; x++) {
+      pushOutside(x)
+      pushOutside((bh - 1) * bw + x)
+    }
+    for (let y = 0; y < bh; y++) {
+      pushOutside(y * bw)
+      pushOutside(y * bw + (bw - 1))
+    }
+    while (oHead < oTail) {
+      const li = oq[oHead++]
+      const lx = li % bw
+      const ly = (li - lx) / bw
+      if (lx > 0) pushOutside(li - 1)
+      if (lx < bw - 1) pushOutside(li + 1)
+      if (ly > 0) pushOutside(li - bw)
+      if (ly < bh - 1) pushOutside(li + bw)
+    }
+    const maxHolePixels = Math.max(48, Math.floor(filled.length * 0.14))
+    const holePixels: number[] = []
+    for (let li = 0; li < bw * bh; li++) {
+      if (!localMask[li] && !outside[li]) {
+        holePixels.push(li)
+      }
+    }
+    if (holePixels.length > 0 && holePixels.length <= maxHolePixels) {
+      for (const li of holePixels) {
+        const lx = li % bw
+        const ly = (li - lx) / bw
+        filled.push((minY + ly) * w + (minX + lx))
+      }
+    }
+  }
+
+  const areaFraction = filled.length / total
+  const isSpill = mode === 'land' ? areaFraction > 0.2 : areaFraction > 0.42
+  return { pixels: filled, minX, maxX, minY, maxY, areaFraction, isSpill }
+}
+
+export function createDraftFillPreviewContext(
+  source: ImageBitmap | HTMLImageElement | HTMLCanvasElement,
+  maxSide = 640,
+): DraftFillPreviewContext | null {
+  const srcW = source instanceof HTMLImageElement ? source.naturalWidth || source.width : source.width
+  const srcH = source instanceof HTMLImageElement ? source.naturalHeight || source.height : source.height
+  if (!srcW || !srcH) return null
+  const scale = Math.min(1, maxSide / Math.max(srcW, srcH))
+  const width = Math.max(64, Math.round(srcW * scale))
+  const height = Math.max(64, Math.round(srcH * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(source, 0, 0, width, height)
+  const { data } = ctx.getImageData(0, 0, width, height)
+  return {
+    data,
+    width,
+    height,
+    borderOceanRgb: estimateBorderOceanRgb(data, width, height),
+  }
+}
+
+export function previewSmartFillRegion(
+  ctx: DraftFillPreviewContext,
+  point: NormalizedPoint,
+  tolerance: number,
+  mode: 'land' | 'water',
+): DraftFillPreviewResult | null {
+  const result = computeSmartRegionFill(
+    ctx.data,
+    ctx.width,
+    ctx.height,
+    point,
+    tolerance,
+    mode,
+    ctx.borderOceanRgb,
+  )
+  if (result.pixels.length < 4) return null
+  const pxScale = ctx.width / 340
+  const polygon = traceOuterPolygon(
+    {
+      pixels: result.pixels,
+      minX: result.minX,
+      maxX: result.maxX,
+      minY: result.minY,
+      maxY: result.maxY,
+    },
+    ctx.width,
+    ctx.height,
+    'high',
+    pxScale,
+  )
+  if (polygon.length < 3) return null
+  return {
+    polygon,
+    areaFraction: result.areaFraction,
+    pixelCount: result.pixels.length,
+    isSpill: result.isSpill,
+  }
+}
+
+function applyTouchUpsToLandMask(
+  land: Uint8Array,
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  touchUps: DraftTouchUpOp[],
+): Uint8Array {
+  const forcedLand = new Uint8Array(w * h)
+  const borderOceanRgb = estimateBorderOceanRgb(data, w, h)
+
+  const paintDisk = (cx: number, cy: number, radiusPx: number, val: 0 | 1) => {
+    const r = Math.max(1, radiusPx)
+    const rSq = r * r
+    const minX = Math.max(0, Math.floor(cx - r))
+    const maxX = Math.min(w - 1, Math.ceil(cx + r))
+    const minY = Math.max(0, Math.floor(cy - r))
+    const maxY = Math.min(h - 1, Math.ceil(cy + r))
+    for (let y = minY; y <= maxY; y++) {
+      const dy = y - cy
+      const dySq = dy * dy
+      const row = y * w
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - cx
+        if (dx * dx + dySq <= rSq) {
+          const idx = row + x
+          land[idx] = val
+          forcedLand[idx] = val
+        }
+      }
+    }
+  }
+
+  for (const op of touchUps) {
+    const val: 0 | 1 = op.mode === 'land' ? 1 : 0
+    if (op.kind === 'brush') {
+      if (!op.points.length) continue
+      const radiusPx = Math.max(2, Math.round(op.radius * Math.max(w, h)))
+      const stepPx = Math.max(1, radiusPx * 0.45)
+      let prevX = op.points[0].x * (w - 1)
+      let prevY = op.points[0].y * (h - 1)
+      paintDisk(prevX, prevY, radiusPx, val)
+      for (let i = 1; i < op.points.length; i++) {
+        const nextX = op.points[i].x * (w - 1)
+        const nextY = op.points[i].y * (h - 1)
+        const dist = Math.hypot(nextX - prevX, nextY - prevY)
+        const steps = Math.max(1, Math.ceil(dist / stepPx))
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps
+          paintDisk(prevX + (nextX - prevX) * t, prevY + (nextY - prevY) * t, radiusPx, val)
+        }
+        prevX = nextX
+        prevY = nextY
+      }
+      continue
+    }
+
+    if (op.kind === 'polygon') {
+      if (op.points.length < 3) continue
+      const poly = op.points.map(p => ({ x: p.x * (w - 1), y: p.y * (h - 1) }))
+      let minX = w - 1
+      let maxX = 0
+      let minY = h - 1
+      let maxY = 0
+      for (const p of poly) {
+        if (p.x < minX) minX = p.x
+        if (p.x > maxX) maxX = p.x
+        if (p.y < minY) minY = p.y
+        if (p.y > maxY) maxY = p.y
+      }
+      const x0 = Math.max(0, Math.floor(minX))
+      const x1 = Math.min(w - 1, Math.ceil(maxX))
+      const y0 = Math.max(0, Math.floor(minY))
+      const y1 = Math.min(h - 1, Math.ceil(maxY))
+      const n = poly.length
+
+      for (let y = y0; y <= y1; y++) {
+        const py = y + 0.5
+        const row = y * w
+        // Collect edge-scanline intersections for fast, exact concave polygon fill
+        const xs: number[] = []
+        for (let i = 0, j = n - 1; i < n; j = i++) {
+          const yi = poly[i].y
+          const yj = poly[j].y
+          if ((yi > py) !== (yj > py)) {
+            const xi = poly[i].x
+            const xj = poly[j].x
+            xs.push(xi + ((py - yi) * (xj - xi)) / (yj - yi))
+          }
+        }
+        if (xs.length < 2) continue
+        xs.sort((a, b) => a - b)
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+          const sx = Math.max(x0, Math.ceil(xs[k] - 0.5))
+          const ex = Math.min(x1, Math.floor(xs[k + 1] - 0.5))
+          for (let x = sx; x <= ex; x++) {
+            const idx = row + x
+            land[idx] = val
+            forcedLand[idx] = val
+          }
+        }
+      }
+      continue
+    }
+
+    // Smart color-bounded flood fill using shared 3x3 seed, ocean barrier, and interior hole-closing
+    const fillResult = computeSmartRegionFill(
+      data,
+      w,
+      h,
+      op.point,
+      op.tolerance ?? 28,
+      op.mode,
+      borderOceanRgb,
+    )
+    if (fillResult.pixels.length >= 4 && !fillResult.isSpill) {
+      for (const idx of fillResult.pixels) {
+        land[idx] = val
+        forcedLand[idx] = val
+      }
+    }
+  }
+
+  return forcedLand
 }
 
 function perpendicularDistance(pt: NormalizedPoint, a: NormalizedPoint, b: NormalizedPoint) {
@@ -737,7 +1161,8 @@ function traceOuterPolygon(comp: Component, w: number, h: number, detail: DraftD
   }
 
   const maxVertices = detail === 'high' ? 220 : 120
-  let eps = detail === 'high' ? 0.85 * Math.max(1, pxScale * 0.55) : 1.25 * Math.max(1, pxScale * 0.65)
+  const baseEps = detail === 'high' ? 0.85 * Math.max(1, pxScale * 0.55) : 1.25 * Math.max(1, pxScale * 0.65)
+  let eps = smoothed.length < 48 ? Math.min(baseEps, 0.55) : baseEps
   let simplified: NormalizedPoint[] = []
   for (let attempt = 0; attempt < 6; attempt++) {
     const halfA = douglasPeuckerOpen(smoothed.slice(0, farthestIdx + 1), eps)
@@ -745,6 +1170,11 @@ function traceOuterPolygon(comp: Component, w: number, h: number, detail: DraftD
     simplified = [...halfA.slice(0, -1), ...halfB.slice(0, -1)]
     if (simplified.length <= maxVertices) break
     eps *= 1.4
+  }
+
+  if (simplified.length < 3 && smoothed.length >= 4) {
+    const step = Math.max(1, Math.floor(smoothed.length / 8))
+    simplified = smoothed.filter((_, idx) => idx % step === 0)
   }
 
   if (simplified.length < 3) return []
@@ -1442,6 +1872,9 @@ export async function traceDraftContours(
     : buildColoredMask(data, gridW, gridH, guidance?.waterSeeds, guidance?.landSeeds)
 
   const land = majorityFilter3x3(rawLand, gridW, gridH)
+  const forcedLand = guidance?.touchUps?.length
+    ? applyTouchUpsToLandMask(land, data, gridW, gridH, guidance.touchUps)
+    : undefined
   const inlandDist = computeInlandDistance(land, gridW, gridH)
 
   onProgress?.('Analyzing mountain ridges & elevation texture…', 50)
@@ -1468,9 +1901,20 @@ export async function traceDraftContours(
   await yieldFrame()
   signal?.throwIfAborted()
 
-  const minLandArea = Math.ceil(total * (detail === 'high' ? 0.00045 : 0.0014))
-  const maxLandCount = detail === 'high' ? 32 : 18
-  const landComponents = extractComponents(land, gridW, gridH, minLandArea).slice(0, maxLandCount)
+  const sensitivity: DraftIslandSensitivity = guidance?.islandSensitivity ?? 'standard'
+  const minLandArea =
+    sensitivity === 'fine'
+      ? Math.max(12, Math.ceil(total * (detail === 'high' ? 0.00004 : 0.00012)))
+      : sensitivity === 'major'
+        ? Math.ceil(total * (detail === 'high' ? 0.0012 : 0.0022))
+        : Math.max(24, Math.ceil(total * (detail === 'high' ? 0.00028 : 0.00085)))
+  const maxLandCount =
+    sensitivity === 'fine'
+      ? detail === 'high' ? 96 : 56
+      : sensitivity === 'major'
+        ? 24
+        : detail === 'high' ? 48 : 28
+  const landComponents = extractComponents(land, gridW, gridH, minLandArea, forcedLand).slice(0, maxLandCount)
   const landmasses: TracedLandmass[] = []
 
   for (const comp of landComponents) {

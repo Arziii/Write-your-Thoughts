@@ -1,3 +1,5 @@
+import { ImportContext, ImportLimitError, isImportStopError, readBoundedStream } from './importControl'
+
 export interface ZipEntry {
   path: string
   name: string
@@ -9,191 +11,124 @@ export interface ZipEntry {
 const EOCD_SIGNATURE = 0x06054b50
 const CENTRAL_DIR_SIGNATURE = 0x02014b50
 const LOCAL_FILE_SIGNATURE = 0x04034b50
+const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
+  let crc = n
+  for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1
+  return crc >>> 0
+})
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff
+  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8)
+  return (crc ^ 0xffffffff) >>> 0
+}
 
 export function isZipBytes(bytes: Uint8Array): boolean {
-  return (
-    bytes.length >= 4 &&
-    bytes[0] === 0x50 &&
-    bytes[1] === 0x4b &&
-    (bytes[2] === 0x03 || bytes[2] === 0x05)
-  )
+  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05)
 }
 
-async function decompressWithStream(
-  bytes: Uint8Array,
-  format: 'deflate-raw' | 'deflate'
-): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined') {
-    throw new Error('Built-in DecompressionStream is not available in this runtime.')
-  }
+async function decompressWithStream(bytes: Uint8Array, format: 'deflate-raw' | 'deflate', context: ImportContext, maxBytes: number): Promise<Uint8Array> {
+  context.check()
+  if (typeof DecompressionStream === 'undefined') throw new Error('Built-in DecompressionStream is not available in this runtime.')
   const stream = new DecompressionStream(format)
   const writer = stream.writable.getWriter()
-  const reader = stream.readable.getReader()
-
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-
-  const writePromise = writer.write(copy).then(() => writer.close())
-  const chunks: Uint8Array[] = []
-  let totalLength = 0
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value && value.byteLength > 0) {
-      chunks.push(value)
-      totalLength += value.byteLength
-    }
-  }
-
-  await writePromise
-
-  const out = new Uint8Array(totalLength)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return out
-}
-
-export async function inflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
-  return decompressWithStream(bytes, 'deflate-raw')
-}
-
-export async function inflateZlib(bytes: Uint8Array): Promise<Uint8Array> {
+  // Observe rejection immediately: a read limit/cancel may reject the write before it is awaited.
+  const written = writer.write(new Uint8Array(bytes)).then(() => writer.close()).then(() => null, error => ({ error }))
   try {
-    return await decompressWithStream(bytes, 'deflate')
-  } catch {
-    return await decompressWithStream(bytes, 'deflate-raw')
+    const output = await readBoundedStream(stream.readable.getReader(), context, maxBytes, count => context.claimExpanded(count))
+    const failure = await written
+    if (failure) throw failure.error
+    context.check()
+    return output
+  } catch (error) {
+    await writer.abort(error).catch(() => {})
+    await written
+    throw error
+  } finally {
+    writer.releaseLock()
   }
 }
 
-function isMacJunkPath(normalizedPath: string): boolean {
-  const lower = normalizedPath.toLowerCase()
-  if (lower.startsWith('__macosx/') || lower.includes('/__macosx/')) return true
-  const baseName = normalizedPath.split('/').pop() || normalizedPath
-  return baseName === '.DS_Store' || baseName.startsWith('._')
+export async function inflateRaw(bytes: Uint8Array, context = new ImportContext(), maxBytes = context.limits.maxEntryBytes): Promise<Uint8Array> {
+  return decompressWithStream(bytes, 'deflate-raw', context, maxBytes)
 }
 
-export async function readZipEntries(bytes: Uint8Array): Promise<ZipEntry[]> {
-  if (bytes.length < 22) {
-    throw new Error('Archive is too small to be a valid ZIP file.')
+export async function inflateZlib(bytes: Uint8Array, context = new ImportContext()): Promise<Uint8Array> {
+  try {
+    return await decompressWithStream(bytes, 'deflate', context, context.limits.maxEntryBytes)
+  } catch (error) {
+    if (isImportStopError(error)) throw error
+    return inflateRaw(bytes, context)
   }
+}
 
+function isMacJunkPath(path: string): boolean {
+  const lower = path.toLowerCase()
+  const name = path.split('/').pop() || path
+  return lower.startsWith('__macosx/') || lower.includes('/__macosx/') || name === '.DS_Store' || name.startsWith('._')
+}
+
+export async function readZipEntries(bytes: Uint8Array, context = new ImportContext()): Promise<ZipEntry[]> {
+  context.checkFile(bytes.length)
+  if (bytes.length < 22) throw new Error('Archive is too small to be a valid ZIP file.')
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const minScan = Math.max(0, bytes.length - 65557)
-  let eocdOffset = -1
-
-  for (let pos = bytes.length - 22; pos >= minScan; pos--) {
-    if (view.getUint32(pos, true) === EOCD_SIGNATURE) {
-      eocdOffset = pos
-      break
-    }
+  let eocd = -1
+  for (let pos = bytes.length - 22, min = Math.max(0, bytes.length - 65557); pos >= min; pos--) {
+    if (view.getUint32(pos, true) === EOCD_SIGNATURE && pos + 22 + view.getUint16(pos + 20, true) === bytes.length) { eocd = pos; break }
   }
-
-  if (eocdOffset < 0) {
-    throw new Error('ZIP End of Central Directory signature not found.')
-  }
-
-  const cdCount = view.getUint16(eocdOffset + 10, true)
-  const cdOffset = view.getUint32(eocdOffset + 16, true)
-
-  if (cdOffset >= bytes.length) {
-    throw new Error('ZIP Central Directory offset is out of bounds.')
-  }
-
+  if (eocd < 0) throw new Error('ZIP End of Central Directory signature not found or truncated.')
+  const count = view.getUint16(eocd + 10, true)
+  const cdSize = view.getUint32(eocd + 12, true)
+  const cdOffset = view.getUint32(eocd + 16, true)
+  if (view.getUint16(eocd + 4, true) || view.getUint16(eocd + 6, true) || view.getUint16(eocd + 8, true) !== count) throw new Error('Multi-disk ZIP archives are not supported.')
+  if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) throw new Error('ZIP64 archives are not supported.')
+  if (cdOffset + cdSize > eocd) throw new Error('ZIP Central Directory is out of bounds.')
+  context.claimEntries(count)
   const decoder = new TextDecoder('utf-8')
   const entries: ZipEntry[] = []
   let cursor = cdOffset
+  const cdEnd = cdOffset + cdSize
 
-  for (let i = 0; i < cdCount; i++) {
-    if (cursor + 46 > bytes.length) break
-    if (view.getUint32(cursor, true) !== CENTRAL_DIR_SIGNATURE) {
-      throw new Error('Corrupted ZIP Central Directory header.')
-    }
-
+  for (let i = 0; i < count; i++) {
+    await context.checkpoint()
+    if (cursor + 46 > cdEnd || view.getUint32(cursor, true) !== CENTRAL_DIR_SIGNATURE) throw new Error('Corrupted or truncated ZIP Central Directory.')
     const flags = view.getUint16(cursor + 8, true)
     const method = view.getUint16(cursor + 10, true)
-    const compSize = view.getUint32(cursor + 20, true)
+    const expectedCrc = view.getUint32(cursor + 16, true)
+    const compressedSize = view.getUint32(cursor + 20, true)
+    const expandedSize = view.getUint32(cursor + 24, true)
     const nameLen = view.getUint16(cursor + 28, true)
     const extraLen = view.getUint16(cursor + 30, true)
     const commentLen = view.getUint16(cursor + 32, true)
     const localOffset = view.getUint32(cursor + 42, true)
-
-    const rawPath = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen))
-    const normalizedPath = rawPath.replace(/\\/g, '/')
+    if ([compressedSize, expandedSize, localOffset].includes(0xffffffff)) throw new Error('ZIP64 entries are not supported.')
+    if (cursor + 46 + nameLen + extraLen + commentLen > cdEnd) throw new Error('Truncated ZIP entry name or metadata.')
+    const path = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen)).replace(/\\/g, '/')
     cursor += 46 + nameLen + extraLen + commentLen
-
-    if (!normalizedPath || normalizedPath.endsWith('/') || isMacJunkPath(normalizedPath)) {
+    if (expandedSize > context.limits.maxEntryBytes) throw new ImportLimitError('ZIP entry "' + path + '" exceeds the expanded-entry limit.')
+    if (!path || path.endsWith('/') || isMacJunkPath(path)) continue
+    const name = path.split('/').pop() || path
+    if ((flags & 1) || (method !== 0 && method !== 8)) {
+      entries.push({ path, name, bytes: new Uint8Array(), isDirectory: false, warning: flags & 1 ? 'Encrypted ZIP entry skipped.' : 'Unsupported ZIP compression method (' + method + ').' })
       continue
     }
-
-    const fileName = normalizedPath.split('/').pop() || normalizedPath
-
-    if ((flags & 0x01) !== 0) {
-      entries.push({
-        path: normalizedPath,
-        name: fileName,
-        bytes: new Uint8Array(0),
-        isDirectory: false,
-        warning: 'Encrypted ZIP entry skipped.',
-      })
-      continue
-    }
-
-    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== LOCAL_FILE_SIGNATURE) {
-      entries.push({
-        path: normalizedPath,
-        name: fileName,
-        bytes: new Uint8Array(0),
-        isDirectory: false,
-        warning: 'Invalid ZIP local file header.',
-      })
-      continue
-    }
-
-    const localNameLen = view.getUint16(localOffset + 26, true)
-    const localExtraLen = view.getUint16(localOffset + 28, true)
-    const dataStart = localOffset + 30 + localNameLen + localExtraLen
-    const dataEnd = Math.min(bytes.length, dataStart + compSize)
+    if (localOffset + 30 > cdOffset || view.getUint32(localOffset, true) !== LOCAL_FILE_SIGNATURE) throw new Error('Invalid ZIP local header for "' + path + '".')
+    if (view.getUint16(localOffset + 8, true) !== method || view.getUint16(localOffset + 6, true) !== flags) throw new Error('Mismatched ZIP headers for "' + path + '".')
+    const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true)
+    const dataEnd = dataStart + compressedSize
+    if (dataStart > cdOffset || dataEnd > cdOffset) throw new Error('Truncated ZIP data for "' + path + '".')
     const compressed = bytes.subarray(dataStart, dataEnd)
-
+    let output: Uint8Array
     if (method === 0) {
-      entries.push({
-        path: normalizedPath,
-        name: fileName,
-        bytes: compressed.slice(),
-        isDirectory: false,
-      })
-    } else if (method === 8) {
-      try {
-        const inflated = await inflateRaw(compressed)
-        entries.push({
-          path: normalizedPath,
-          name: fileName,
-          bytes: inflated,
-          isDirectory: false,
-        })
-      } catch {
-        entries.push({
-          path: normalizedPath,
-          name: fileName,
-          bytes: new Uint8Array(0),
-          isDirectory: false,
-          warning: 'Failed to deflate compressed ZIP entry.',
-        })
-      }
+      if (compressedSize !== expandedSize) throw new Error('ZIP entry size mismatch for "' + path + '".')
+      context.claimExpanded(expandedSize)
+      output = compressed.slice()
     } else {
-      entries.push({
-        path: normalizedPath,
-        name: fileName,
-        bytes: new Uint8Array(0),
-        isDirectory: false,
-        warning: `Unsupported ZIP compression method (${method}).`,
-      })
+      output = await inflateRaw(compressed, context)
     }
+    if (output.length !== expandedSize || crc32(output) !== expectedCrc) throw new Error('ZIP entry size or checksum mismatch for "' + path + '".')
+    entries.push({ path, name, bytes: output, isDirectory: false })
   }
-
+  if (cursor !== cdEnd) throw new Error('ZIP Central Directory size does not match its entries.')
   return entries
 }

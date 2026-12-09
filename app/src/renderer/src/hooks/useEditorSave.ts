@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useToastStore } from '../stores/toastStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
+import { useUserStore } from '../stores/userStore'
+import { isLocalGuestUser } from '../../../shared/localMode'
 import { scheduleCloudSync, syncNow } from '../services/syncService'
 import { refreshPendingSync } from '../stores/cloudSyncStore'
 import {
@@ -37,6 +39,11 @@ function writeRecoveryDraft(id: string, draft: Record<string, unknown>, context?
 }
 
 type Status = 'saved' | 'saving' | 'unsaved'
+interface SaveMessages {
+  local?: string
+  synced: string
+  pending: string
+}
 type Write = { persist: () => Promise<void>; status: (status: Status) => void }
 interface Job {
   pending?: Write
@@ -115,7 +122,7 @@ export function discardEditorSaves(ids: Iterable<string>): void {
 export function useEditorSave<T extends Record<string, unknown>>(
   id: string,
   persist: (draft: T) => Promise<void>,
-  messages = { synced: 'Saved and synced.', pending: 'Saved locally. Cloud sync is pending.' },
+  messages: SaveMessages = { synced: 'Saved and synced.', pending: 'Saved locally. Cloud sync is pending.' },
   context?: RecoveryDraftContext,
 ) {
   const [status, setStatus] = useState<Status>(() => jobs.has(id) ? 'unsaved' : 'saved')
@@ -159,7 +166,14 @@ export function useEditorSave<T extends Record<string, unknown>>(
 
   async function save() {
     if (!await flush(id, true)) return
+    const user = useUserStore.getState().user
+    if (!user || isLocalGuestUser(user) || window.api.isMock) {
+      useToastStore.getState().addToast(messages.local ?? 'Saved locally.', 'success')
+      return
+    }
     const result = await syncNow()
+    // A completed sync must not acknowledge newer edits or a different account.
+    if (jobs.has(id) || useUserStore.getState().user?.id !== user.id) return
     useToastStore.getState().addToast(
       result.success ? messages.synced : messages.pending,
       result.success ? 'success' : 'info',
@@ -177,7 +191,7 @@ export function useEditorSave<T extends Record<string, unknown>>(
       window.removeEventListener('keydown', keydown)
       void flush(id, true)
     }
-  }, [id, messages.synced, messages.pending])
+  }, [id, messages.local, messages.synced, messages.pending])
 
   return { stage, save, status: hasDraft ? status : 'saved', flushLocal: () => flush(id, true) }
 }
