@@ -1,5 +1,13 @@
 # Frequently asked questions
 
+### Which operating systems are supported?
+
+Prebuilt open-beta installers are currently available for **Windows 10 and Windows 11 (x64) only**. Native macOS and Linux release installers are planned for future releases.
+
+### Why does Windows SmartScreen warn "Windows protected your PC"?
+
+The open-beta Windows `.exe` installer is open-source and does not yet carry a paid Authenticode code-signing certificate, so **Microsoft Defender SmartScreen** flags it as an *"Unknown publisher"*. You can verify the installer's SHA-256 hash against the GitHub Release notes or [Release Qualification](RELEASE_QUALIFICATION.md) and click **More info → Run anyway**, or build and run the app directly from source via [Setup](SETUP.md).
+
 ### Can I work offline?
 
 Yes. Choose **Continue Offline (Local Mode)** on first launch; no account or `.env` file is required. Drafting, worldbuilding, maps, grammar, document exports and installed system voices work locally. Optional cloud services and initial model/voice downloads need a connection. Read [Data and sync](modules/DATA_AND_SYNC.md) for backup and sync coverage.
