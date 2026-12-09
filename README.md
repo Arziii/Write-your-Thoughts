@@ -8,6 +8,7 @@
 Draft manuscripts, organize story bibles, paint interactive fantasy maps, and export documents offline, with **zero forced AI**. Optional AI, cloud sync, and neural audio have separate setup requirements.
 
 [![Version](https://img.shields.io/badge/Version-1.0.0-2E5E3E?style=flat-square)](app/package.json)
+[![Platform: Windows Only (x64)](https://img.shields.io/badge/Platform-Windows%20Only%20%28x64%29-0078D6?style=flat-square&logo=windows&logoColor=white)](#platform-support--windows-installer-notice)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B6E8C?style=flat-square)](LICENSE)
 [![Electron 45](https://img.shields.io/badge/Electron-45.6-47848F?style=flat-square&logo=electron&logoColor=white)](app/package.json)
 [![Local-First SQLite](https://img.shields.io/badge/Storage-Local--First%20SQLite-2E7D32?style=flat-square&logo=sqlite&logoColor=white)](docs/Database.md)
@@ -425,6 +426,17 @@ flowchart LR
 ---
 
 ## Getting Started
+
+### Platform Support & Windows Installer Notice
+
+> [!IMPORTANT]
+> **Windows Only (Open Beta):** Prebuilt installers are currently available for **Windows 10 / 11 (x64) only**. Native macOS and Linux release installers are not yet packaged and are planned for a later release.
+
+> [!WARNING]
+> **Windows SmartScreen Notice (Unsigned Beta Build):** Because Write Your Thoughts is an independent open-source beta without a paid Windows code-signing certificate yet, **Microsoft Defender SmartScreen** will display a *"Windows protected your PC"* / *"Unknown publisher"* warning when running the `.exe` installer.
+>
+> - To verify the download integrity before running, compare the installer's SHA-256 hash against the GitHub Release notes or [Release Qualification](docs/RELEASE_QUALIFICATION.md).
+> - If you trust the verified download, click **More info** → **Run anyway** to install, or build and launch directly from source below.
 
 ### Prerequisites
 
