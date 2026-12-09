@@ -22,7 +22,7 @@ Open **Customize Theme** to adjust the look:
 - **Texture Opacity** controls the procedural grain/pattern across the app stage backdrop, sidebar/titlebar chrome, chapter page, and Bookshelf rim finish. Set it to zero for plain surfaces.
 - **Frame Ornament** (`Illustrated Ornaments (App & Chapter)`, **Inset Hairline**, **Corner Filigree**, **Imperial Double-Rule**, or **None**) controls both the app-wide viewport/window/card/modal framing and chapter page ornaments. **Focus Mode** and **Fantasy Map Studio** automatically hide decorative frames and ornaments.
 - **Ornament Artwork** lets you mix and match any of the 7 signature illustration sets (`chronicle`, `academia`, `midnight`, `elven`, `celestial`, `crimson`, `oceanic`) onto any custom theme.
-- **Paired Bookshelf** selects the underlying shelf style when **Sync Dashboard Bookshelf with Theme** is enabled.
+- **Paired Bookshelf** selects the underlying shelf style when the Dashboard bookshelf is set to **Global Theme** (configurable directly from the Dashboard shelf finish menu, while manuscript font matching is controlled directly from the editor's `Aa` typography picker via **Match Workspace Theme**).
 
 The gallery cards preview each theme's chrome strip, paper finish, mini frame corners, and signature title flourish. **Customize Theme** previews both the flourish and matching corners. All drawings stay strictly in app chrome outside ProseMirror content, manuscript exports, and [Fantasy Map Studio](MAP_EDITOR.md) artwork (`[data-map-artwork-isolated="true"]`).
 

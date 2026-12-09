@@ -1,31 +1,31 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useAIPreferencesStore } from '../../stores/aiPreferencesStore'
+import { useToastStore } from '../../stores/toastStore'
 import { cn, formatWordCount } from '../../utils'
 import EditorTabs from '../../components/editor/EditorTabs'
 import RichEditor from '../../components/editor/RichEditor'
 import CharacterManager from '../../components/world/CharacterManager'
 import LocationManager from '../../components/world/LocationManager'
 import ReferencePageEditor from '../../components/world/ReferencePageEditor'
+import NoteEditor from '../../components/world/NoteEditor'
 import { isReferenceKind } from '../../../../shared/referencePages'
 import CommentSidebar from '../../components/editor/CommentSidebar'
 import AIPanel from '../../components/ai/AIPanel'
 import ExportModal from '../../components/export/ExportModal'
 import ResizeHandle from '../../components/ui/ResizeHandle'
 import { ThemeFrameOverlay, ThemeMiniFlourish } from '../../components/ui/ThemeFrameOverlay'
-import type { RightInspectorTab } from '../../types'
-import { BookOpen, Download, Sparkles, Heart, Shield, MessageSquare, Feather, Microscope } from 'lucide-react'
+import type { Chapter, RightInspectorTab } from '../../types'
+import { BookOpen, Download, Loader2, Map as MapIcon, MessageSquare, Plus, Shield, Sparkles } from 'lucide-react'
 
 const BookMaps = lazy(() => import('../../components/world/map-editor/BookMaps'))
+const StoryWikiView = lazy(() => import('../../components/world/StoryWikiView'))
 const CalendarView = lazy(() => import('../../components/world/CalendarView'))
 const VerseTimelineView = lazy(() => import('../../components/world/VerseTimelineView'))
 const StoryIntelligenceView = lazy(() => import('../../components/world/StoryIntelligenceView'))
 const GlobalRelationshipManager = lazy(() => import('../../components/world/GlobalRelationshipManager'))
-const EmotionPanel = lazy(() => import('../../components/editor/EmotionPanel'))
 const ContinuityPanel = lazy(() => import('../../components/editor/ContinuityPanel'))
-const StyleIntelligencePanel = lazy(() => import('../../components/editor/StyleIntelligencePanel'))
-const WorldbuildingAnalyzerPanel = lazy(() => import('../../components/editor/WorldbuildingAnalyzerPanel'))
 
 function PanelLoadingFallback() {
   return (
@@ -54,24 +54,24 @@ function readStoredInspectorWidth(): number {
 }
 
 const inspectorTools: ReadonlyArray<{ id: RightInspectorTab; title: string; icon: typeof Sparkles; chapterOnly?: boolean }> = [
-  { id: 'ai', title: 'AI Assistant', icon: Sparkles },
   { id: 'comments', title: 'Comments', icon: MessageSquare },
-  { id: 'emotion', title: 'Emotional Intelligence', icon: Heart, chapterOnly: true },
+  { id: 'ai', title: 'AI Assistant', icon: Sparkles },
   { id: 'continuity', title: 'Continuity Engine', icon: Shield, chapterOnly: true },
-  { id: 'style', title: 'Style Intelligence', icon: Feather, chapterOnly: true },
-  { id: 'worldbuilding', title: 'Worldbuilding Analyzer', icon: Microscope, chapterOnly: true },
 ]
 
 export default function EditorView() {
   const navigate = useNavigate()
   const aiEnabled = useAIPreferencesStore((state) => state.aiEnabled)
+  const addToast = useToastStore((state) => state.addToast)
   const {
-    activeTabId, activeChapter, tabs,
-    currentBook, toggleRightPanel, setActiveRightPanel, setPanelWidths,
+    activeTabId, activeChapter, tabs, chapters,
+    currentBook, addChapter, openTab, toggleRightPanel, setActiveRightPanel, setPanelWidths,
     panelState, focusMode, mapEditorFocused
   } = useWorkspaceStore()
   const [wordCount, setWordCount] = useState(activeChapter?.word_count ?? 0)
   const [isExportOpen, setIsExportOpen] = useState(false)
+  const [isCreatingChapter, setIsCreatingChapter] = useState(false)
+  const creatingChapterRef = useRef(false)
   const [inspectorWidth, setInspectorWidth] = useState<number>(() =>
     panelState.inspectorWidth ? clampInspectorWidth(panelState.inspectorWidth) : readStoredInspectorWidth()
   )
@@ -126,15 +126,112 @@ export default function EditorView() {
     setPanelWidths({ inspectorWidth: clamped })
   }
 
+  const handleCreateChapterFromEmptyState = async (firstOnly: boolean) => {
+    if (!currentBook || creatingChapterRef.current) return
+    const latestChapters = useWorkspaceStore.getState().chapters
+    if (firstOnly && latestChapters.length > 0) {
+      openTab(latestChapters[0].id, 'chapter', latestChapters[0].title)
+      return
+    }
+    creatingChapterRef.current = true
+    setIsCreatingChapter(true)
+    try {
+      const nextIndex = latestChapters.length + 1
+      const created = (await window.api.chapters.create({
+        bookId: currentBook.id,
+        title: `Chapter ${nextIndex}`,
+      })) as Chapter
+      addChapter(created)
+      openTab(created.id, 'chapter', created.title)
+    } catch (err) {
+      console.error('Failed to create chapter:', err)
+      addToast('Could not create chapter. Please try again.', 'error')
+    } finally {
+      creatingChapterRef.current = false
+      setIsCreatingChapter(false)
+    }
+  }
+
   if (!activeTabId) {
+    const hasChapters = chapters.length > 0
     return (
       <div className="theme-stage relative flex-1 flex items-center justify-center bg-[hsl(var(--studio-desk))] text-center px-8">
         <ThemeFrameOverlay variant="viewport" />
-        <div className="relative z-10">
-          <BookOpen className="w-12 h-12 text-surface-700 mx-auto mb-4" />
-          <p className="text-surface-400 font-medium mb-1">No tab open</p>
+        <div className="relative z-10 max-w-md rounded-2xl border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-7 shadow-sm">
+          <BookOpen className="w-11 h-11 text-[hsl(var(--brand-green))] mx-auto mb-3.5" aria-hidden="true" />
+          <h2
+            className="text-lg font-bold text-surface-100"
+            style={{ fontFamily: 'var(--theme-font-heading)' }}
+          >
+            {hasChapters
+              ? 'No tab open'
+              : currentBook
+                ? `Begin "${currentBook.title}"`
+                : 'Start writing'}
+          </h2>
           <ThemeMiniFlourish className="theme-mini-flourish-center my-2.5" />
-          <p className="text-surface-600 text-sm">Select a chapter or worldbuilding item from the sidebar to start.</p>
+          <p className="text-surface-400 text-xs leading-relaxed">
+            {hasChapters
+              ? 'Reopen a chapter below, or select any Story Studio or Story Bible record from the sidebar.'
+              : 'Create your first chapter to start drafting immediately, or jump into your Story Wiki and Fantasy Maps.'}
+          </p>
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {hasChapters ? (
+              <>
+                <button
+                  id="workspace-open-first-chapter"
+                  type="button"
+                  onClick={() => openTab(chapters[0].id, 'chapter', chapters[0].title)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[hsl(var(--brand-green))] px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 dark:text-surface-950"
+                >
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  Open {chapters[0].title}
+                </button>
+                <button
+                  type="button"
+                  disabled={isCreatingChapter}
+                  onClick={() => void handleCreateChapterFromEmptyState(false)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[hsl(var(--studio-edge))] bg-surface-900 px-3.5 py-2 text-xs font-medium text-surface-200 transition-colors hover:bg-surface-850 disabled:opacity-50"
+                >
+                  {isCreatingChapter ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  New Chapter
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  id="workspace-create-first-chapter"
+                  type="button"
+                  disabled={isCreatingChapter}
+                  onClick={() => void handleCreateChapterFromEmptyState(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[hsl(var(--brand-green))] px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 dark:text-surface-950"
+                >
+                  {isCreatingChapter ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {isCreatingChapter ? 'Creating Chapter 1…' : 'Create First Chapter'}
+                </button>
+                {currentBook && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openTab(`wiki-${currentBook.id}`, 'wiki', 'Wiki')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[hsl(var(--studio-edge))] bg-surface-900 px-3 py-2 text-xs font-medium text-surface-200 transition-colors hover:bg-surface-850"
+                    >
+                      Story Wiki
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openTab(`maps-${currentBook.id}`, 'maps', 'Maps')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[hsl(var(--studio-edge))] bg-surface-900 px-3 py-2 text-xs font-medium text-surface-200 transition-colors hover:bg-surface-850"
+                    >
+                      <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      Maps
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
     )
@@ -143,6 +240,8 @@ export default function EditorView() {
   const activeTab = tabs.find(t => t.id === activeTabId)
   if (!activeTab) return null
   const isMaps = activeTab.type === 'maps'
+  const isWiki = activeTab.type === 'wiki'
+  const isNote = activeTab.type === 'note'
   const isProfile = activeTab.type === 'character' || activeTab.type === 'location'
   const isChapterActive = activeTab.type === 'chapter' && Boolean(activeChapter)
   const isVerseTimeline = activeTab.type === 'verse_timeline'
@@ -151,11 +250,15 @@ export default function EditorView() {
   const visibleRightPanel: RightInspectorTab | null =
     !activeRightPanel || isMaps || mapEditorFocused || focusMode
       ? null
-      : !aiEnabled && activeRightPanel !== 'comments'
-        ? null
-        : (activeRightPanel === 'ai' || activeRightPanel === 'comments' || isChapterActive)
-          ? activeRightPanel
-          : null
+      : activeRightPanel === 'comments'
+        ? 'comments'
+        : !aiEnabled
+          ? null
+          : activeRightPanel === 'ai'
+            ? 'ai'
+            : activeRightPanel === 'continuity' && isChapterActive
+              ? 'continuity'
+              : null
 
   const visibleInspectorTools = aiEnabled
     ? inspectorTools
@@ -166,8 +269,8 @@ export default function EditorView() {
       {/* Chapter tabs */}
       {!mapEditorFocused && !focusMode && <EditorTabs />}
 
-      {/* Non-chapter / reference header (chapter & timeline tabs render their own masthead) */}
-      {!mapEditorFocused && !focusMode && !isChapterActive && !isVerseTimeline && (
+      {/* Non-chapter / reference header (chapter, timeline, wiki, note, & maps tabs render their own chrome) */}
+      {!mapEditorFocused && !focusMode && !isChapterActive && !isVerseTimeline && !isMaps && !isWiki && !isNote && (
         <div className="theme-page-header flex shrink-0 items-center gap-3 border-b border-[hsl(var(--studio-edge))] bg-surface-950 px-4 py-2">
           <div className="min-w-0 flex-1">
             {currentBook && <p className="mb-0.5 truncate text-xs font-medium text-surface-400">{currentBook.title}</p>}
@@ -218,7 +321,11 @@ export default function EditorView() {
             {activeTab.type === 'character' && <CharacterManager key={`char-${activeTab.entityId}`} entityId={activeTab.entityId} />}
             {activeTab.type === 'location' && <LocationManager key={`loc-${activeTab.entityId}`} entityId={activeTab.entityId} />}
             {isMaps && currentBook && <BookMaps key={currentBook.id} bookId={currentBook.id} />}
-            {isReferenceKind(activeTab.type) && (
+            {isWiki && currentBook && <StoryWikiView key={`wiki-${currentBook.id}`} />}
+            {isNote && (
+              <NoteEditor key={`note-${activeTab.entityId}`} entityId={activeTab.entityId} onWordCountChange={setWordCount} />
+            )}
+            {isReferenceKind(activeTab.type) && activeTab.type !== 'wiki' && activeTab.type !== 'note' && (
               <ReferencePageEditor key={`${activeTab.type}-${activeTab.entityId}`}
                 kind={activeTab.type} entityId={activeTab.entityId} onWordCountChange={setWordCount} />
             )}
@@ -298,10 +405,7 @@ export default function EditorView() {
                 />
               )}
               <Suspense fallback={<PanelLoadingFallback />}>
-                {visibleRightPanel === 'emotion' && activeChapter && <EmotionPanel key={activeChapter.id} chapterId={activeChapter.id} onClose={closePanel} />}
                 {visibleRightPanel === 'continuity' && activeChapter && <ContinuityPanel key={activeChapter.id} chapterId={activeChapter.id} onClose={closePanel} />}
-                {visibleRightPanel === 'style' && activeChapter && <StyleIntelligencePanel key={activeChapter.id} chapterId={activeChapter.id} onClose={closePanel} />}
-                {visibleRightPanel === 'worldbuilding' && activeChapter && <WorldbuildingAnalyzerPanel key={activeChapter.id} chapterId={activeChapter.id} onClose={closePanel} />}
               </Suspense>
             </div>
           </>
@@ -314,7 +418,7 @@ export default function EditorView() {
               const expanded = !disabled && activeRightPanel === id
               return (
                 <div key={id} className="flex flex-col items-center">
-                  {aiEnabled && index === 2 && <div className="my-1.5 h-px w-6 bg-[hsl(var(--studio-edge))]" />}
+                  {aiEnabled && index === 1 && <div className="my-1.5 h-px w-6 bg-[hsl(var(--studio-edge))]" />}
                   <button
                     type="button"
                     id={`editor-toggle-${id}`}

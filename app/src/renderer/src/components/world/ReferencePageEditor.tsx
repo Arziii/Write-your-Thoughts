@@ -31,6 +31,7 @@ const recordSources = {
 } as const
 
 const saveMessages = {
+  local: 'Saved locally. Reference cards stay on this device.',
   synced: 'Saved. Reference cards stay on this device.',
   pending: 'Saved locally. Text changes may still be queued for cloud sync.',
 }
@@ -39,9 +40,10 @@ interface Props {
   kind: ReferenceKind
   entityId: string
   onWordCountChange?: (wordCount: number) => void
+  onOpenTarget?: (target: ReferenceTarget) => void
 }
 
-export default function ReferencePageEditor({ kind, entityId, onWordCountChange }: Props) {
+export default function ReferencePageEditor({ kind, entityId, onWordCountChange, onOpenTarget }: Props) {
   const source = recordSources[kind]
   const { Icon } = source
   const accent = STORY_ENTITY_ACCENT[kind]
@@ -181,7 +183,10 @@ export default function ReferencePageEditor({ kind, entityId, onWordCountChange 
                   setDetails(current.current.details)
                   saving.stage({ ...current.current })
                 }}
-                onOpen={target => workspace.openTab(target.id, target.type, target.title)} />
+                onOpen={target => {
+                  if (onOpenTarget) onOpenTarget(target)
+                  else workspace.openTab(target.id, target.type, target.title)
+                }} />
             </details>
 
             <section className="profile-worksheet-card">

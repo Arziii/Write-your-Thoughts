@@ -507,6 +507,7 @@ function ExportModalContent({ book, isOpen, onClose }: ExportModalProps & { book
                 type="button"
                 disabled={isExporting}
                 onClick={() => setAudiobook(true)}
+                title="Requires the optional Kokoro runtime and voice pack; System Voices support read aloud only"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[hsl(var(--studio-edge))] bg-surface-900 px-2.5 py-1 text-xs font-medium text-surface-200 transition-colors hover:bg-surface-850 disabled:opacity-50"
               >
                 <Headphones className="w-3.5 h-3.5 text-[hsl(var(--brand-green))]" />

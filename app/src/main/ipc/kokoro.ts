@@ -2,7 +2,7 @@ import { app, type IpcMain } from 'electron'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-import { KOKORO_PASSAGE_LIMIT, KOKORO_VOICES, type KokoroSpeechRequest } from '../../shared/kokoro'
+import { KOKORO_PASSAGE_LIMIT, KOKORO_VOICES, isKokoroReady, type KokoroSpeechRequest, type KokoroStatus } from '../../shared/kokoro'
 import { KOKORO_REQUIRED_FILES } from '../../shared/optionalTools'
 
 const require = createRequire(import.meta.url)
@@ -80,7 +80,10 @@ export function isSherpaRuntimeInstalled(): boolean {
 }
 
 export function registerKokoroHandlers(ipcMain: IpcMain): void {
-  const modelReady = () => isSherpaRuntimeInstalled() && Boolean(resolveKokoroModelDir())
+  const status = (): KokoroStatus => ({
+    runtimeInstalled: isSherpaRuntimeInstalled(),
+    modelInstalled: Boolean(resolveKokoroModelDir()),
+  })
 
   const initEngine = async (): Promise<KokoroEngine> => {
     if (!isSherpaRuntimeInstalled()) {
@@ -116,7 +119,8 @@ export function registerKokoroHandlers(ipcMain: IpcMain): void {
   let queue: Promise<void> = Promise.resolve()
   const requests = new Map<string, AbortController>()
 
-  ipcMain.handle('kokoro:available', () => modelReady())
+  ipcMain.handle('kokoro:status', status)
+  ipcMain.handle('kokoro:available', () => isKokoroReady(status()))
   ipcMain.handle('kokoro:cancel', (event, id: string) => requests.get(`${event.sender.id}:${id}`)?.abort())
   ipcMain.handle('kokoro:speak', async (event, { id, voiceId, text, speed = 1, storytellingPacing = false }: KokoroSpeechRequest): Promise<ArrayBuffer> => {
     const voice = KOKORO_VOICES.find(item => item.id === voiceId)

@@ -1,4 +1,5 @@
 import { isZipBytes, readZipEntries } from './zipReader'
+import { ImportContext } from './importControl'
 import { parsePdfDocument } from './pdfParser'
 
 export type SupportedImportFormat = 'html' | 'docx' | 'rtf' | 'pdf' | 'md' | 'txt'
@@ -581,12 +582,13 @@ function parseDocxStyles(xmlBytes: Uint8Array): Map<string, number> {
 async function parseDocxDocument(
   bytes: Uint8Array,
   fileName: string,
-  sourcePath: string
+  sourcePath: string,
+  context: ImportContext,
 ): Promise<ParsedDocument> {
-  const entries = await readZipEntries(bytes)
+  const entries = await readZipEntries(bytes, context)
   const docEntry = entries.find((e) => e.path.toLowerCase() === 'word/document.xml')
   if (!docEntry || docEntry.bytes.length === 0) {
-    throw new Error('Invalid DOCX file: word/document.xml was not found.')
+    throw new Error(`Invalid DOCX file: word/document.xml was not found or could not be read. ${docEntry?.warning ?? ''}`)
   }
 
   const stylesEntry = entries.find((e) => e.path.toLowerCase() === 'word/styles.xml')
@@ -614,6 +616,7 @@ async function parseDocxDocument(
   }
 
   for (let i = 0; i < body.children.length; i++) {
+    if (i % 100 === 0) await context.checkpoint()
     const child = body.children[i]
     if (child.localName === 'p') {
       const pPr = childByLocalName(child, 'pPr')
@@ -692,7 +695,7 @@ async function parseDocxDocument(
     wordCount: countWords(plainText),
     metadataFields: enrichedMetadata,
     sections,
-    warnings: plainText ? [] : ['DOCX file contained no readable paragraph text.'],
+    warnings: [...entries.flatMap(entry => entry.warning ? [`${entry.path}: ${entry.warning}`] : []), ...(plainText ? [] : ['DOCX file contained no readable paragraph text.'])],
   }
 }
 
@@ -1121,8 +1124,11 @@ function parsePlainTextDocument(bytes: Uint8Array, fileName: string, sourcePath:
 export async function parseDocumentBytes(
   bytes: Uint8Array,
   fileName: string,
-  sourcePath = fileName
+  sourcePath = fileName,
+  context = new ImportContext(),
 ): Promise<ParsedDocument> {
+  context.checkFile(bytes.length)
+  await context.checkpoint()
   const fmt = getImportFormat(fileName)
   if (!fmt || fmt === 'zip') {
     throw new Error(`Unsupported document format for "${fileName}".`)
@@ -1133,10 +1139,10 @@ export async function parseDocumentBytes(
     if (!isZipBytes(bytes)) {
       throw new Error(`"${fileName}" does not appear to be a valid DOCX archive.`)
     }
-    return parseDocxDocument(bytes, fileName, sourcePath)
+    return parseDocxDocument(bytes, fileName, sourcePath, context)
   }
   if (fmt === 'rtf') return parseRtfDocument(bytes, fileName, sourcePath)
-  if (fmt === 'pdf') return parsePdfDocument(bytes, fileName, sourcePath)
+  if (fmt === 'pdf') return parsePdfDocument(bytes, fileName, sourcePath, context)
   if (fmt === 'md') return parseMarkdownDocument(bytes, fileName, sourcePath)
   return parsePlainTextDocument(bytes, fileName, sourcePath)
 }

@@ -181,6 +181,14 @@ export function registerDatabaseHandlers(ipcMain: IpcMain): void {
       return { inserted: false, conflict: false }
     }
 
+    // Never overwrite or resurrect a book currently in the local Recycle Bin
+    if (data.entityType === 'book') {
+      const trashedLocal = dbGet('SELECT deleted_at FROM books WHERE id = ?', [cloudRow.id])
+      if (trashedLocal?.deleted_at) {
+        return { inserted: false, conflict: false }
+      }
+    }
+
     const tableInfo = dbAll(`PRAGMA table_info(${tableName})`) as { name: string }[]
     const validColumns = tableInfo.map(col => col.name)
 

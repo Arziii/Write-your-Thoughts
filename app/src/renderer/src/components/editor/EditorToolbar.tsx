@@ -88,6 +88,7 @@ export default function EditorToolbar({
 }: EditorToolbarProps) {
   const { focusMode, setFocusMode } = useWorkspaceStore()
   const { user, settings, setSettings } = useUserStore()
+  const syncEditorFont = useThemeStore((state) => state.syncEditorFont)
   const {
     paragraphStyle,
     pageWidth,
@@ -197,7 +198,11 @@ export default function EditorToolbar({
   const updateSetting = (key: string, value: string | number) => {
     if (!user || !settings) return
     if (key === 'editor_font') {
-      useThemeStore.getState().setSyncEditorFont(false)
+      if (value === 'theme') {
+        useThemeStore.getState().setSyncEditorFont(true)
+      } else {
+        useThemeStore.getState().setSyncEditorFont(false)
+      }
     }
     const newSettings = { ...settings, [key]: value }
     setSettings(newSettings as never)
@@ -274,7 +279,7 @@ export default function EditorToolbar({
               <label className="block text-xs">
                 <span className="mb-1 block font-medium text-surface-300">Font Family</span>
                 <select
-                  value={settings?.editor_font || 'Georgia'}
+                  value={syncEditorFont ? 'theme' : (settings?.editor_font || 'Georgia')}
                   onChange={(e) => updateSetting('editor_font', e.target.value)}
                   className="w-full rounded-md border border-[hsl(var(--studio-edge))] bg-surface-950 px-2.5 py-1.5 text-xs text-surface-100 focus:border-[hsl(var(--brand-green))] focus:outline-none"
                 >

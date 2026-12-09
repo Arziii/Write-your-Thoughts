@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bug, Check, Copy, ExternalLink } from 'lucide-react'
+import { Bug, Check, Copy, ExternalLink, Mail } from 'lucide-react'
 import Modal from './Modal'
 import { Button, Input, Select, Textarea } from './primitives'
 import { getRecentErrors, type CapturedErrorEntry } from '../../utils/errorLog'
 import { useToastStore } from '../../stores/toastStore'
 
 const REPO_ISSUES_NEW_URL = 'https://github.com/Arziii/Write-your-Thoughts/issues/new'
+const SUPPORT_EMAIL = 'johnbalmedina30@gmail.com'
 
 interface DiagnosticsInfo {
   appVersion: string
@@ -31,7 +32,7 @@ export default function FeedbackModal({ isOpen, onClose }: { isOpen: boolean; on
     setErrors([...getRecentErrors()])
     void window.api.system.getDiagnostics().then(setDiagnostics).catch(() => {
       setDiagnostics({
-        appVersion: '1.1.0-beta.1',
+        appVersion: '1.0.0',
         electronVersion: 'unknown',
         platform: navigator.platform || 'unknown',
         arch: 'unknown',
@@ -84,7 +85,7 @@ export default function FeedbackModal({ isOpen, onClose }: { isOpen: boolean; on
   }
 
   function handleOpenIssue() {
-    const issueTitle = `[${categoryLabel}] ${title.trim() || 'Beta Feedback'}`
+    const issueTitle = `[${categoryLabel}] ${title.trim() || 'Feedback'}`
     const truncatedBody = fullReport.slice(0, 1800)
     const params = new URLSearchParams({
       title: issueTitle,
@@ -94,13 +95,32 @@ export default function FeedbackModal({ isOpen, onClose }: { isOpen: boolean; on
     onClose()
   }
 
+  function handleEmailReport() {
+    const subject = `[${categoryLabel}] ${title.trim() || 'Feedback'}`
+    const truncatedBody = fullReport.slice(0, 1500)
+    const mailtoUrl = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(truncatedBody)}`
+    window.open(mailtoUrl, '_blank', 'noopener,noreferrer')
+    onClose()
+  }
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Send Beta Feedback / Report Bug" size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} title="Send Feedback / Report Bug" size="lg">
       <div className="space-y-4">
         <div className="flex items-start gap-2.5 rounded-lg border border-[hsl(var(--studio-edge))] bg-surface-900/60 p-3 text-xs text-surface-300">
           <Bug className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--brand-green))]" aria-hidden="true" />
           <p>
-            Found a bug or rough edge in the beta? Copy your report or open a pre-filled GitHub issue. API keys and email addresses are automatically redacted from error logs.
+            Found a bug or have feedback? Open a pre-filled GitHub issue, email{' '}
+            <a
+              href={`mailto:${SUPPORT_EMAIL}`}
+              onClick={(e) => {
+                e.preventDefault()
+                handleEmailReport()
+              }}
+              className="font-medium text-surface-100 underline decoration-surface-500 underline-offset-2 transition-colors hover:text-[hsl(var(--brand-green))]"
+            >
+              {SUPPORT_EMAIL}
+            </a>
+            , or copy your report below. API keys and email addresses are automatically redacted from error logs.
           </p>
         </div>
 
@@ -160,6 +180,10 @@ export default function FeedbackModal({ isOpen, onClose }: { isOpen: boolean; on
           <Button variant="secondary" size="sm" onClick={() => void handleCopy()}>
             {copied ? <Check className="h-3.5 w-3.5 text-success-400" /> : <Copy className="h-3.5 w-3.5" />}
             {copied ? 'Copied' : 'Copy Report'}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={handleEmailReport}>
+            <Mail className="h-3.5 w-3.5" />
+            Email Report
           </Button>
           <Button variant="primary" size="sm" onClick={handleOpenIssue}>
             <ExternalLink className="h-3.5 w-3.5" />

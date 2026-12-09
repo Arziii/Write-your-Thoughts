@@ -19,7 +19,7 @@ import {
   type OptionalToolActionResult,
   type OptionalToolDownloadProgress,
 } from '../../shared/optionalTools'
-import { getUserKokoroDir, resetKokoroEngine, resolveKokoroModelDir } from './kokoro'
+import { getUserKokoroDir, isSherpaRuntimeInstalled, resetKokoroEngine, resolveKokoroModelDir } from './kokoro'
 import { inspectManagedComfyUI } from './studioImageServer'
 
 const activeJobs = new Map<string, AbortController>()
@@ -453,6 +453,9 @@ export function registerOptionalToolHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(
     'optionalTools:downloadKokoro',
     async (event): Promise<OptionalToolActionResult> => {
+      if (!isSherpaRuntimeInstalled()) {
+        return { success: false, error: 'This build does not include the optional Kokoro runtime. Downloading voice files alone cannot enable WAV export. Use System Voices for read aloud.' }
+      }
       const jobId = 'kokoro'
       const key = jobKey(event.sender, jobId)
       if (activeJobs.has(key)) {
@@ -529,7 +532,7 @@ export function registerOptionalToolHandlers(ipcMain: IpcMain): void {
           id: jobId,
           stage: 'done',
           percent: 100,
-          statusText: 'Kokoro Offline Voices installed and ready.',
+          statusText: 'Kokoro voice files downloaded.',
         })
 
         return { success: true, filePath: userDir }

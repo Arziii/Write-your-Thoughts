@@ -101,26 +101,80 @@ export function formatSyncError(
   return summary.length > 160 ? `${summary.slice(0, 157)}...` : summary
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function formatWorkspaceStateForCloud(row: Record<string, unknown>): Record<string, unknown> {
+  const cloudRow = { ...row }
+  if (typeof cloudRow.open_tabs === 'string') {
+    try { cloudRow.open_tabs = JSON.parse(cloudRow.open_tabs) } catch { cloudRow.open_tabs = [] }
+  }
+  if (typeof cloudRow.panel_state === 'string') {
+    try { cloudRow.panel_state = JSON.parse(cloudRow.panel_state) } catch { cloudRow.panel_state = {} }
+  }
+  // Postgres UUID columns reject synthetic studio tab IDs (e.g. "maps-<uuid>", "relationships-<uuid>")
+  if (typeof cloudRow.current_chapter_id === 'string' && !UUID_RE.test(cloudRow.current_chapter_id)) {
+    cloudRow.current_chapter_id = null
+  }
+  if (typeof cloudRow.current_book_id === 'string' && !UUID_RE.test(cloudRow.current_book_id)) {
+    cloudRow.current_book_id = null
+  }
+  delete cloudRow.id // In Supabase, user_id is the PK, no need for the local SQLite uuid
+  // Local-only editor viewport columns not present in cloud_workspace_state
+  delete cloudRow.cursor_position
+  delete cloudRow.scroll_position
+  return cloudRow
+}
+
+// Remember columns rejected by PostgREST (PGRST204) per table so we never repeat 400s in the same session
+const unsupportedCloudColumns = new Map<string, Set<string>>()
+
 async function upsertCloudRowResilient(
   cloudTable: string,
   initialRow: Record<string, any>
 ): Promise<{ error: any | null }> {
   const payload = { ...initialRow }
+  const knownUnsupported = unsupportedCloudColumns.get(cloudTable)
+  if (knownUnsupported) {
+    for (const col of knownUnsupported) {
+      delete payload[col]
+    }
+  }
   for (let attempt = 0; attempt < 8; attempt++) {
     const { error } = await supabase.from(cloudTable).upsert(payload)
     if (!error) return { error: null }
 
     const missingCol = extractMissingColumnFromPostgrestError(error)
     if (missingCol && missingCol in payload && !PROTECTED_SYNC_COLUMNS.has(missingCol)) {
+      let tableCols = unsupportedCloudColumns.get(cloudTable)
+      if (!tableCols) {
+        tableCols = new Set<string>()
+        unsupportedCloudColumns.set(cloudTable, tableCols)
+      }
+      tableCols.add(missingCol)
       console.warn(`[Sync] Stripping unsupported cloud column "${missingCol}" for ${cloudTable} and retrying`)
       delete payload[missingCol]
       continue
     }
 
     if (error.code === '22P02' && 'synced' in payload) {
+      let tableCols = unsupportedCloudColumns.get(cloudTable)
+      if (!tableCols) {
+        tableCols = new Set<string>()
+        unsupportedCloudColumns.set(cloudTable, tableCols)
+      }
+      tableCols.add('synced')
       console.warn(`[Sync] Stripping local "synced" column for ${cloudTable} after type mismatch and retrying`)
       delete payload.synced
       continue
+    }
+
+    if (error.code === '22P02' && cloudTable === 'cloud_workspace_state' && Array.isArray(payload.open_tabs)) {
+      const uuidTabs = payload.open_tabs.filter((t: unknown) => typeof t === 'string' && UUID_RE.test(t))
+      if (uuidTabs.length !== payload.open_tabs.length) {
+        console.warn('[Sync] Filtering non-UUID studio tab IDs from cloud_workspace_state.open_tabs and retrying')
+        payload.open_tabs = uuidTabs
+        continue
+      }
     }
 
     return { error }
@@ -217,131 +271,6 @@ export const syncService = {
     } catch {
       return null
     }
-  },
-
-  async publishBook(localBookId: string) {
-    try {
-      const book = await window.api.books.getById(localBookId)
-      if (!book) throw new Error('Local book not found')
-
-      const chapters = await window.api.chapters.getByBook(localBookId)
-      
-      const { data: { session } } = await supabase.auth.getSession()
-      const userData = { user: session?.user }
-      const userError = !session?.user ? new Error('Not logged in') : null
-      if (userError || !userData.user) throw new Error('Must be logged in to publish')
-
-      // 1. Create cloud book
-      const { data: cloudBook, error: bookError } = await supabase
-        .from('cloud_books')
-        .insert({
-          owner_id: userData.user.id,
-          title: book.title,
-          genre: book.genre,
-          description: book.description
-        })
-        .select()
-        .single()
-
-      if (bookError) throw bookError
-
-      // 2. Create cloud chapters
-      if (chapters.length > 0) {
-        const cloudChaptersData = chapters.map((c: any) => ({
-          book_id: cloudBook.id,
-          title: c.title,
-          content: c.content,
-          chapter_order: c.chapter_order
-        }))
-
-        const { data: cloudChapters, error: chaptersError } = await supabase
-          .from('cloud_chapters')
-          .insert(cloudChaptersData)
-          .select()
-
-        if (chaptersError) throw chaptersError
-
-        // 3. Update local chapters with cloud_id
-        for (let i = 0; i < chapters.length; i++) {
-          const localChapter = chapters[i]
-          const cloudChapter = cloudChapters.find(cc => cc.chapter_order === localChapter.chapter_order)
-          if (cloudChapter) {
-            await window.api.chapters.update({ ...localChapter, cloud_id: cloudChapter.id, synced: 1 })
-          }
-        }
-      }
-
-      // 4. Update local book with cloud_id
-      await window.api.books.update({ ...book, cloud_id: cloudBook.id, synced: 1 })
-
-      return { success: true, cloudId: cloudBook.id }
-    } catch (err: any) {
-      console.error('Publish error:', err)
-      return { success: false, error: err.message }
-    }
-  },
-
-  async lockChapter(cloudChapterId: string) {
-    const { data: { session } } = await supabase.auth.getSession()
-    const userData = { user: session?.user }
-    if (!userData.user) return false
-
-    const { error } = await supabase
-      .from('cloud_chapters')
-      .update({ locked_by: userData.user.id, locked_at: new Date().toISOString() })
-      .eq('id', cloudChapterId)
-      // Only lock if it's not locked by someone else
-      .is('locked_by', null)
-      
-    return !error
-  },
-
-  async unlockChapter(cloudChapterId: string) {
-    const { data: { session } } = await supabase.auth.getSession()
-    const userData = { user: session?.user }
-    if (!userData.user) return false
-
-    const { error } = await supabase
-      .from('cloud_chapters')
-      .update({ locked_by: null, locked_at: null })
-      .eq('id', cloudChapterId)
-      .eq('locked_by', userData.user.id) // Only unlock if we hold the lock
-
-    return !error
-  },
-
-  async getSharedBooks() {
-    if (!navigator.onLine) return []
-    const { data: { session } } = await supabase.auth.getSession()
-    const userData = { user: session?.user }
-    if (!userData.user) return []
-
-    // Step 1: Get book IDs where the user is a collaborator
-    const { data: collabs, error: collabError } = await supabase
-      .from('project_collaborators')
-      .select('book_id')
-      .eq('user_id', userData.user.id)
-
-    if (collabError) {
-      console.error('Failed to get shared books (collaborators step):', collabError.message || collabError)
-      return []
-    }
-
-    if (!collabs || collabs.length === 0) return []
-
-    const bookIds = collabs.map((c) => c.book_id)
-
-    // Step 2: Fetch the actual books
-    const { data, error } = await supabase
-      .from('cloud_books')
-      .select('*')
-      .in('id', bookIds)
-
-    if (error) {
-      console.error('Failed to get shared books (books step):', error.message || error)
-      return []
-    }
-    return data || []
   },
 
   async syncSettingsToCloud(localSettings: import('../types').Settings) {
@@ -601,9 +530,16 @@ export const syncService = {
           continue
         }
 
+        // Skip pushing books currently sitting in the local Recycle Bin
+        if (task.entity_type === 'book' && localRow.deleted_at) {
+          completed.push(...ids)
+          continue
+        }
+
         const cloudRow = { ...localRow }
-        // Strip legacy columns that might be lingering in old SQLite databases
+        // Strip legacy/local-only columns not present in cloud tables
         if ('lexical_json' in cloudRow) delete cloudRow.lexical_json
+        if ('deleted_at' in cloudRow) delete cloudRow.deleted_at
         if (task.entity_type === 'chapter_version') {
           delete cloudRow.version_number
           delete cloudRow.source
@@ -615,32 +551,27 @@ export const syncService = {
           delete cloudRow.user_id
         }
 
-        // Phase 4: Format workspace_state for Supabase (JSONB requires parsed objects, not strings if inserted via JS client)
-        if (cloudTable === 'cloud_workspace_state') {
-          if (typeof cloudRow.open_tabs === 'string') {
-            try { cloudRow.open_tabs = JSON.parse(cloudRow.open_tabs) } catch { cloudRow.open_tabs = [] }
-          }
-          if (typeof cloudRow.panel_state === 'string') {
-            try { cloudRow.panel_state = JSON.parse(cloudRow.panel_state) } catch { cloudRow.panel_state = {} }
-          }
-          delete cloudRow.id // In Supabase, user_id is the PK, no need for the local SQLite uuid
-        }
+        // Phase 4: Format workspace_state for Supabase (JSONB objects + UUID-safe active book/chapter IDs)
+        const uploadRow = cloudTable === 'cloud_workspace_state'
+          ? formatWorkspaceStateForCloud(cloudRow)
+          : cloudRow
 
-        let { error } = await upsertCloudRowResilient(cloudTable, cloudRow)
+        let { error } = await upsertCloudRowResilient(cloudTable, uploadRow)
 
         // If a child row fails with FK 23503 (parent book missing in cloud_books), backfill the parent book once and retry.
         if (error?.code === '23503' && cloudTable !== 'cloud_books' && typeof cloudRow.book_id === 'string') {
           const parentBook = await window.api.database.getEntityRow({ entityType: 'book', entityId: cloudRow.book_id })
-          if (parentBook && !isLocalGuestId(parentBook.user_id) && (!parentBook.user_id || parentBook.user_id === userData.user.id)) {
+          if (parentBook && !parentBook.deleted_at && !isLocalGuestId(parentBook.user_id) && (!parentBook.user_id || parentBook.user_id === userData.user.id)) {
             const parentCloudBook = { ...parentBook }
             if ('lexical_json' in parentCloudBook) delete parentCloudBook.lexical_json
+            if ('deleted_at' in parentCloudBook) delete parentCloudBook.deleted_at
             if (parentCloudBook.user_id) {
               parentCloudBook.owner_id = parentCloudBook.user_id
               delete parentCloudBook.user_id
             }
             const parentResult = await upsertCloudRowResilient('cloud_books', parentCloudBook)
             if (!parentResult.error) {
-              const retryResult = await upsertCloudRowResilient(cloudTable, cloudRow)
+              const retryResult = await upsertCloudRowResilient(cloudTable, uploadRow)
               error = retryResult.error
             }
           }

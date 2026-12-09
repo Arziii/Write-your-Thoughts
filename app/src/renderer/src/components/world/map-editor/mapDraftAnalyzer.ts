@@ -6,7 +6,7 @@ import type { AIProvider, Settings } from '../../../types'
 import { stampsById } from './mapStampAssets'
 import { resolveTerrainName } from './terrainAssets'
 import { traceDraftContours } from './mapContourTracer'
-import type { DraftDetailLevel, DraftImageStyle, NormalizedPoint } from './mapContourTracer'
+import type { DraftDetailLevel, DraftImageStyle, DraftIslandSensitivity, DraftTouchUpOp, NormalizedPoint } from './mapContourTracer'
 
 export type DraftEngineKind = 'cloud_vision' | 'local_vision' | 'offline'
 
@@ -323,6 +323,8 @@ export async function analyzeMapDraft({
   settings,
   mode,
   detail = 'high',
+  islandSensitivity = 'standard',
+  touchUps,
   userNote,
   signal,
   onProgress,
@@ -333,6 +335,8 @@ export async function analyzeMapDraft({
   settings: Settings | null
   mode: 'auto' | 'offline'
   detail?: DraftDetailLevel
+  islandSensitivity?: DraftIslandSensitivity
+  touchUps?: DraftTouchUpOp[]
   userNote?: string
   signal?: AbortSignal
   onProgress?: (stage: string, percent: number) => void
@@ -412,6 +416,8 @@ export async function analyzeMapDraft({
   const traced = await traceDraftContours(bitmap, {
     imageStyle: aiStyle,
     detail,
+    islandSensitivity,
+    touchUps,
     waterSeeds: waterSeeds.length ? waterSeeds : undefined,
     landSeeds: landSeeds.length ? landSeeds : undefined,
     signal,
@@ -435,6 +441,7 @@ export async function analyzeMapDraft({
     }
   }
 
+  const maxOutputLandmasses = islandSensitivity === 'fine' ? 96 : islandSensitivity === 'major' ? 24 : 48
   const useTraced = traced.traceConfidence === 'high' || aiLandmasses.length === 0
   const landmasses: DraftLandmass[] = (useTraced
     ? traced.landmasses.map((lm, index) => {
@@ -463,7 +470,7 @@ export async function analyzeMapDraft({
         points: lm.points,
         centroid: lm.centroid,
       }))
-  ).slice(0, 32)
+  ).slice(0, maxOutputLandmasses)
 
   const lakes: DraftLake[] = traced.lakes.slice(0, 16).map((lake, idx) => ({
     id: crypto.randomUUID(),

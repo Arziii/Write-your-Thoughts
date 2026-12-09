@@ -26,6 +26,25 @@ export default function EditorTabs() {
     else if (bounds.right > viewport.right) strip.scrollLeft += bounds.right - viewport.right
   }, [activeTabId, tabs.length])
 
+  // Convert vertical mouse-wheel scrolling over the tab bar into smooth horizontal scrolling
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!strip) return
+    const handleWheel = (event: WheelEvent) => {
+      if (strip.scrollWidth <= strip.clientWidth) return
+      // Let native trackpad horizontal swipes work directly when deltaX dominates
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+      if (event.deltaY === 0) return
+
+      event.preventDefault()
+      const multiplier =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1
+      strip.scrollLeft += event.deltaY * multiplier
+    }
+    strip.addEventListener('wheel', handleWheel, { passive: false })
+    return () => strip.removeEventListener('wheel', handleWheel)
+  }, [tabs.length])
+
   if (tabs.length === 0) return null
 
   const handleTabClick = (tab: typeof tabs[number]) => {

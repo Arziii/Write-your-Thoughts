@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { Check, Cloud, CloudOff, HardDrive, RefreshCw } from 'lucide-react'
+import { Archive, Check, Cloud, CloudOff, HardDrive, RefreshCw } from 'lucide-react'
 import { authService } from '../../services/authService'
 import { flushEditorSaves } from '../../hooks/useEditorSave'
 import { syncNow, syncService } from '../../services/syncService'
@@ -108,15 +108,26 @@ export default function CloudSyncStatus({ online }: { online: boolean }) {
               All manuscripts, worldbuilding records, maps, and images stay privately on this device. Nothing is sent to a cloud server.
             </p>
             <p className="mt-2 text-[11px] leading-relaxed text-surface-400">
-              Tip: Use <strong>Export Full Backup (.wyt)</strong> in <strong>Settings → Cloud Sync &amp; Backup</strong> to move or back up your workspace anytime.
+              Export a complete portable <strong>.wyt</strong> backup (database, painted maps, map images, and custom themes; API keys excluded) anytime in <strong>Settings → Local Backups</strong>.
             </p>
-            <div className="mt-3 flex items-center justify-end border-t border-[hsl(var(--studio-edge))] pt-3">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[hsl(var(--studio-edge))] pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  navigate('/settings', { state: { category: 'backups' } })
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[hsl(var(--studio-edge))] bg-surface-900/60 px-2.5 py-1.5 text-xs font-semibold text-surface-100 hover:bg-surface-850"
+              >
+                <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                Local Backups
+              </button>
               <button
                 type="button"
                 onClick={() => void connectCloudAccount()}
-                className="rounded-md bg-[hsl(var(--brand-green))] px-3 py-1.5 text-xs font-medium text-white hover:brightness-110"
+                className="rounded-md bg-[hsl(var(--brand-green))] px-2.5 py-1.5 text-xs font-medium text-white hover:brightness-110"
               >
-                Connect Optional Cloud Account
+                Connect Cloud
               </button>
             </div>
           </section>,
@@ -195,14 +206,27 @@ export default function CloudSyncStatus({ online }: { online: boolean }) {
             </div>
           )}
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-[hsl(var(--studio-edge))] pt-3">
-            <p className="text-xs text-surface-400">
-              {!online ? 'Sync resumes when you reconnect.' : failed ? 'Changes stay queued until sync succeeds.' : ''}
-            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                navigate('/settings', { state: { category: 'backups' } })
+              }}
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-surface-300 hover:text-surface-100 hover:underline"
+            >
+              <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+              Local Backups (.wyt)
+            </button>
             <button type="button" disabled={!online || working} onClick={() => void retry()}
               className="shrink-0 rounded-md border border-[hsl(var(--studio-edge))] bg-surface-900/60 px-2.5 py-1.5 text-xs font-semibold text-surface-100 hover:bg-surface-850 disabled:opacity-50">
               {working ? 'Syncing…' : failed ? 'Retry sync' : 'Sync now'}
             </button>
           </div>
+          {(!online || failed) && (
+            <p className="mt-1.5 text-[11px] text-surface-400">
+              {!online ? 'Sync resumes when you reconnect.' : 'Changes stay queued until sync succeeds.'}
+            </p>
+          )}
         </section>,
         document.body
       )}

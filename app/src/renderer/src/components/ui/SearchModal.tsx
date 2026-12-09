@@ -2,7 +2,7 @@ import type { ComponentType } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowUpRight, BookOpen, Command, Download,
+  Archive, ArrowUpRight, BookOpen, Command, Download,
   Focus, Home, MessageSquare,
   Moon, Search, Settings, Sun, X
 } from 'lucide-react'
@@ -196,6 +196,14 @@ export default function SearchModal({ book, onClose }: SearchModalProps) {
       }
       entries.push(
         {
+          key: 'jump-story-wiki',
+          category: 'Jump',
+          title: 'Story Wiki',
+          subtitle: `${currentBook.title} · Unified Encyclopedia`,
+          Icon: WikiGlyph,
+          run: () => openBookTab(`wiki-${currentBook.id}`, 'wiki', 'Wiki'),
+        },
+        {
           key: 'jump-maps',
           category: 'Jump',
           title: 'Maps',
@@ -300,12 +308,20 @@ export default function SearchModal({ book, onClose }: SearchModalProps) {
           ]
         : []),
       {
+        key: 'action-local-backups',
+        category: 'Action',
+        title: 'Local Backups (.wyt)',
+        subtitle: 'Export or restore a complete offline workspace archive',
+        Icon: Archive,
+        run: () => navigate('/settings', { state: { category: 'backups' } }),
+      },
+      {
         key: 'action-settings',
         category: 'Action',
         title: 'Open Settings',
         subtitle: aiEnabled
-          ? 'Profile, AI models, Read Aloud, Sync'
-          : 'Profile, Appearance, Read Aloud, Sync',
+          ? 'Profile, AI models, Read Aloud, Backups, Sync'
+          : 'Profile, Appearance, Read Aloud, Backups',
         Icon: Settings,
         run: () => navigate('/settings'),
       }

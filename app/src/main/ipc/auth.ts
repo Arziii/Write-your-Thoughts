@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { LOCAL_GUEST_USER_ID } from '../../shared/localMode'
 
 export function countGuestBooksInDb(): number {
-  const row = dbGet('SELECT COUNT(*) as count FROM books WHERE user_id = ?', [LOCAL_GUEST_USER_ID]) as
+  const row = dbGet('SELECT COUNT(*) as count FROM books WHERE user_id = ? AND deleted_at IS NULL', [LOCAL_GUEST_USER_ID]) as
     | { count?: number }
     | undefined
   return Number(row?.count ?? 0)

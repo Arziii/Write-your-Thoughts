@@ -1,5 +1,24 @@
 export const KOKORO_PASSAGE_LIMIT = 650
 
+export interface KokoroStatus {
+  runtimeInstalled: boolean
+  modelInstalled: boolean
+}
+
+export function isKokoroReady(status: KokoroStatus | null): boolean {
+  return Boolean(status?.runtimeInstalled && status.modelInstalled)
+}
+
+export function kokoroStatusMessage(status: KokoroStatus): string {
+  if (!status.runtimeInstalled) {
+    return 'The optional Kokoro runtime is not included in this build. Voice files alone cannot enable neural playback or WAV export. Use System Voices for read aloud.'
+  }
+  if (!status.modelInstalled) {
+    return 'The Kokoro runtime is installed. Download the voice pack in Settings → Optional Tools to enable neural playback and WAV export.'
+  }
+  return 'The Kokoro runtime and voice files are installed. Neural playback and WAV export are available on this device.'
+}
+
 export interface KokoroVoice {
   id: string
   name: string

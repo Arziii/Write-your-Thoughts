@@ -187,7 +187,7 @@ export default function DateCardNode({
 
       {/* Card Inner Content */}
       <div className="relative z-10 flex min-h-[190px] flex-col justify-between p-5 pr-4">
-        <div className="max-w-[188px]">
+        <div className={meta.customImage || meta.vignette !== 'none' ? 'max-w-[178px]' : 'max-w-[232px]'}>
           {/* Date Header Row */}
           <div className="flex items-center gap-2 text-surface-50">
             <Calendar className="h-[17px] w-[17px] shrink-0 text-[hsl(var(--brand-green))]" aria-hidden="true" />
@@ -255,9 +255,9 @@ export default function DateCardNode({
       {meta.customImage ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-3 right-3 z-10 h-[92px] w-[92px] overflow-hidden rounded-xl border border-[hsl(var(--studio-edge)/0.85)] bg-[hsl(var(--studio-desk)/0.4)] shadow-sm"
+          className="pointer-events-none absolute bottom-3.5 right-3.5 z-10 h-[72px] w-[72px] overflow-hidden rounded-lg drop-shadow-[0_2px_4px_rgba(0,0,0,0.1)]"
         >
-          <img src={meta.customImage} alt="" className="h-full w-full object-cover" />
+          <img src={meta.customImage} alt="" className="h-full w-full object-cover object-center" />
         </div>
       ) : meta.vignette !== 'none' ? (
         <TimelineVignette

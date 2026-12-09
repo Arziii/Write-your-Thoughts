@@ -4,10 +4,14 @@ The source of truth for local DDL is [app/src/main/database/init.ts](../app/src/
 
 ## Local schema by ownership
 
+Document import continues to write through existing book/chapter/entity handlers. Cancellation occurs between items after the current create/content sequence settles; it preserves confirmed writes and reports failed/unconfirmed outcomes by candidate ID and any known created record ID. Only never-started items are automatically resumed, and a created destination book is reused. Existing `saveDb`/queue/sync ownership behavior and schema are unchanged. Multi-operation record creation is not rolled back as a batch; review reported partial records before manually importing them again.
+
+Save-status handling does not change the schema or file formats. Editor local success follows completion of the existing persistence callback (`chapters:save` → `dbRunQueuedEdit` → `saveDb`); cloud success is a separate acknowledgement. Map status follows the serialized sidecar write queue and debounced pending layers, with unsuccessful preparation/write reported as unsaved. Explicit map exit/close flush includes newly staged edits before acknowledging completion. See [Manuscript and audio](modules/MANUSCRIPT_AND_AUDIO.md) and [Map editor](modules/MAP_EDITOR.md).
+
 | Record group | Tables and relationships |
 | --- | --- |
 | Account | `users` has the Supabase user ID as the local primary key. `settings`, `workspace_state`, and `books` refer to the user. `settings` stores editor and AI preferences; `ai_api_key` and secret-named fields inside `ai_settings` JSON are written as `enc:v1:<base64>` Electron `safeStorage` ciphertext when the OS supports it ([settings IPC](../app/src/main/ipc/settings.ts)), legacy plaintext stays readable, and undecryptable values read back empty. Workspace fields include open tabs and panel state as JSON text. |
-| Manuscript | `books` has many `chapters` via `book_id`. `chapters.content` holds HTML, with word count and order stored separately. `chapter_versions` and `comments` belong to chapters. Local chapter version columns include `snapshot_type`, `milestone_name`, `word_count`, and `user_id`; legacy columns may remain after migration. |
+| Manuscript | `books` has many `chapters` via `book_id` and tracks soft-deleted books via `books.deleted_at` (`NULL` while active; ISO timestamp while in the Recycle Bin, keeping child records and disk maps intact until `books:permanentDelete` or `books:emptyTrash`). `chapters.content` holds HTML, with word count and order stored separately. `chapter_versions` and `comments` belong to chapters. Local chapter version columns include `snapshot_type`, `milestone_name`, `word_count`, and `user_id`; legacy columns may remain after migration. |
 | Worldbuilding | `characters`, `locations`, `notes`, `codex`, `wiki`, `organizations`, `world_rules` and `story_bibles` refer to books. Profile tables reference the relevant entity. `lore_entries` refers to codex. `reference_page_details` has composite key `(kind, entity_id)` with book-scoped JSON text and cleanup triggers for entity or book deletion. |
 | Maps | `book_maps` belongs to a book. `map_pins` uses composite key `(map_id, location_id)` and normalized x/y. Main checks that a pin's location and map belong to the same book. Indexes and foreign keys or cleanup triggers support reads and deletion. |
 | Voice and analysis | `character_voice_profiles`, `speech_patterns`, `dialogue_samples` belong to characters. Chapter analysis uses `chapter_emotions`, `scene_emotions`, `continuity_events`, `continuity_warnings`, `chapter_metrics`, and `chapter_statistics`. `style_profiles`, `story_analysis`, `arc_analysis`, `pacing_analysis`, and `emotion_analysis` are book-scoped, with arc analysis also keyed through character references. |
@@ -22,7 +26,7 @@ See the exact column defaults, foreign keys, indexes and legacy ALTERs in the so
 | Data | Location |
 | --- | --- |
 | Imported raster map bytes | `<userData>/map-images/<mapId>` |
-| Painted geometry, brushes, stamps, labels and atlas paths | `<userData>/map-data/<mapId>.json` (up to `50 MB` per map, atomic `.tmp` + rename writes via `maps:saveFeatures`, cleaned up on `maps:delete` and `books:delete`, with one-time auto-migration from legacy `wyt-parchment-map-<mapId>` in `localStorage`) |
+| Painted geometry, brushes, stamps, labels and atlas paths | `<userData>/map-data/<mapId>.json` (up to `50 MB` per map, atomic `.tmp` + rename writes via `maps:saveFeatures`, cleaned up on `maps:delete`, `books:permanentDelete`, and `books:emptyTrash`, with one-time auto-migration from legacy `wyt-parchment-map-<mapId>` in `localStorage`) |
 | Last selected atlas | renderer localStorage under `wyt-map-selection-<bookId>` |
 | AI Chat threads and turns | IndexedDB database `wyt-chat-studio` |
 | System and Kokoro reading choices, saved Supabase session and selected UI caches | renderer storage |

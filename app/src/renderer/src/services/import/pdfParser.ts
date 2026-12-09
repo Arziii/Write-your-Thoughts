@@ -7,9 +7,10 @@ import {
   type HtmlBlock,
   type ParsedDocument,
 } from './documentParsers'
+import { ImportContext } from './importControl'
 
 interface PdfJsModule {
-  getDocument: (params: Record<string, unknown>) => { promise: Promise<any> }
+  getDocument: (params: Record<string, unknown>) => { promise: Promise<any>; destroy: () => Promise<void> }
 }
 
 let pdfJsPromise: Promise<PdfJsModule> | null = null
@@ -98,15 +99,17 @@ function mergeAdjacentInlineTags(html: string): string {
     .replace(/<\/em>(\s*)<em>/g, '$1')
 }
 
-async function extractPdfLines(pdf: any): Promise<PdfLine[]> {
+async function extractPdfLines(pdf: any, context: ImportContext): Promise<PdfLine[]> {
   const allLines: PdfLine[] = []
 
   for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+    await context.checkpoint()
     const page = await pdf.getPage(pageNum)
     try {
       // Populate page.commonObjs with real embedded font names/bold/italic flags
       await page.getOperatorList().catch(() => {})
       const textContent = await page.getTextContent()
+      context.check()
       const styles: Record<string, { fontFamily?: string }> = textContent?.styles || {}
 
       const usedFonts = new Set<string>()
@@ -525,23 +528,37 @@ function buildBlocksFromPdfLines(lines: PdfLine[]): HtmlBlock[] {
 export async function parsePdfDocument(
   bytes: Uint8Array,
   fileName: string,
-  sourcePath: string
+  sourcePath: string,
+  context = new ImportContext(),
 ): Promise<ParsedDocument> {
+  context.checkFile(bytes.length)
   const pdfjs = await loadPdfJs()
+  context.check()
   const loadingTask = pdfjs.getDocument({
     data: bytes.slice(),
     useSystemFonts: true,
     isEvalSupported: false,
     verbosity: 0,
   })
+  void loadingTask.promise.catch(() => {})
 
-  const pdf = await loadingTask.promise
+  const abort = () => { void loadingTask.destroy().catch(() => {}) }
+  context.signal?.addEventListener('abort', abort, { once: true })
   let lines: PdfLine[] = []
   try {
-    lines = await extractPdfLines(pdf)
+    context.check()
+    const pdf = await loadingTask.promise
+    context.check()
+    context.claimPdfPages(pdf.numPages)
+    lines = await extractPdfLines(pdf, context)
+  } catch (error) {
+    context.check()
+    throw error
   } finally {
-    await pdf.destroy().catch(() => {})
+    context.signal?.removeEventListener('abort', abort)
+    await loadingTask.destroy().catch(() => {})
   }
+  context.check()
 
   const rawBlocks = buildBlocksFromPdfLines(lines)
 

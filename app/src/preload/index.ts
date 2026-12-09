@@ -3,7 +3,7 @@ import type { SearchRequest, SearchResult } from '../shared/manuscriptSearch'
 import type { BookMap, LocationChapterReference, MapImage, MapPin } from '../shared/maps'
 import type { ReferenceDetails, SaveReferencePage } from '../shared/referencePages'
 import type { LocalAIRequest, LocalAIResponse } from '../shared/localAI'
-import type { KokoroSpeechRequest } from '../shared/kokoro'
+import type { KokoroSpeechRequest, KokoroStatus } from '../shared/kokoro'
 import type {
   ComfyUIStatus,
   OllamaModelInfo,
@@ -25,6 +25,7 @@ const api = {
     cancel: (requestId: string): Promise<void> => ipcRenderer.invoke('localAI:cancel', requestId),
   },
   kokoro: {
+    status: (): Promise<KokoroStatus> => ipcRenderer.invoke('kokoro:status'),
     available: (): Promise<boolean> => ipcRenderer.invoke('kokoro:available'),
     speak: (request: KokoroSpeechRequest): Promise<ArrayBuffer> => ipcRenderer.invoke('kokoro:speak', request),
     cancel: (id: string): Promise<void> => ipcRenderer.invoke('kokoro:cancel', id),
@@ -150,10 +151,15 @@ const api = {
   // Books
   books: {
     getAll: (userId: string) => ipcRenderer.invoke('books:getAll', userId),
+    getDeleted: (userId: string) => ipcRenderer.invoke('books:getDeleted', userId),
     getById: (id: string) => ipcRenderer.invoke('books:getById', id),
     create: (data: unknown) => ipcRenderer.invoke('books:create', data),
     update: (data: unknown) => ipcRenderer.invoke('books:update', data),
     delete: (id: string) => ipcRenderer.invoke('books:delete', id),
+    restore: (id: string) => ipcRenderer.invoke('books:restore', id),
+    permanentDelete: (id: string) => ipcRenderer.invoke('books:permanentDelete', id),
+    emptyTrash: (userId: string): Promise<{ success: boolean; deletedCount: number }> =>
+      ipcRenderer.invoke('books:emptyTrash', userId),
   },
 
   // Chapters

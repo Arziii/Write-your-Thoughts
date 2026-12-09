@@ -42,11 +42,14 @@ import {
   extractLocationFields,
   extractTimelineFields,
   formatImportSummaryToast,
+  getPendingImportCandidates,
+  mergeImportResults,
   prepareImportFiles,
   type CommitImportResult,
   type ImportCandidate,
   type ImportEntityKind,
 } from '../../services/import/projectImporter'
+import { IMPORT_LIMITS } from '../../services/import/importControl'
 
 interface ImportModalProps {
   isOpen: boolean
@@ -105,6 +108,17 @@ export default function ImportModal({
   const [importProgress, setImportProgress] = useState<{ done: number; total: number; title: string } | null>(null)
   const [failedItems, setFailedItems] = useState<CommitImportResult['failed']>([])
   const [isClearOpen, setIsClearOpen] = useState(false)
+  const parseController = useRef<AbortController | null>(null)
+  const commitController = useRef<AbortController | null>(null)
+  const [isCanceling, setIsCanceling] = useState(false)
+  const [lastResult, setLastResult] = useState<CommitImportResult | null>(null)
+
+  useEffect(() => () => {
+    parseController.current?.abort()
+    commitController.current?.abort()
+    parseController.current = null
+    commitController.current = null
+  }, [])
 
   const selectedExistingBook = useMemo(
     () => books.find((b) => b.id === targetBookId) || currentBook || null,
@@ -114,6 +128,10 @@ export default function ImportModal({
   // Reset cleanly on open/close
   useEffect(() => {
     if (!isOpen) {
+      parseController.current?.abort()
+      commitController.current?.abort()
+      parseController.current = null
+      commitController.current = null
       setStep('select')
       setSourceFiles([])
       setCandidates([])
@@ -124,6 +142,8 @@ export default function ImportModal({
       setParseError('')
       setIsImporting(false)
       setImportProgress(null)
+      setIsCanceling(false)
+      setLastResult(null)
       setFailedItems([])
       setNewBookTitle('')
       setNewBookGenre('')
@@ -139,11 +159,22 @@ export default function ImportModal({
   const runParse = useCallback(
     async (files: File[], split: boolean) => {
       if (files.length === 0) return
+      parseController.current?.abort()
+      const controller = new AbortController()
+      parseController.current = controller
       setIsParsing(true)
+      setCandidates([])
+      setBatchWarnings([])
+      setStep('select')
       setParseError('')
       setFailedItems([])
       try {
-        const batch = await prepareImportFiles(files, { smartSplit: split })
+        const batch = await prepareImportFiles(files, { smartSplit: split, signal: controller.signal })
+        if (parseController.current !== controller) return
+        if (controller.signal.aborted) {
+          setParseError('Reading canceled. No records were imported.')
+          return
+        }
         setCandidates(batch.candidates)
         setBatchWarnings(batch.warnings)
         if (!bookTitleEdited && batch.suggestedBookTitle) {
@@ -158,9 +189,13 @@ export default function ImportModal({
           setStep('review')
         }
       } catch (err: any) {
-        setParseError(err?.message || 'Failed to read the selected file(s).')
+        if (parseController.current !== controller) return
+        setParseError(controller.signal.aborted ? 'Reading canceled. No records were imported.' : err?.message || 'Failed to read the selected file(s).')
       } finally {
-        setIsParsing(false)
+        if (parseController.current === controller) {
+          parseController.current = null
+          setIsParsing(false)
+        }
       }
     },
     [bookTitleEdited]
@@ -236,7 +271,7 @@ export default function ImportModal({
   }
 
   const handleCommit = async () => {
-    if (selectedCandidates.length === 0) return
+    if (selectedCandidates.length === 0 || parseController.current || commitController.current) return
     if (destination === 'new' && !user?.id) {
       addToast('Sign in or wait for your local writer profile before creating a new story.', 'error')
       return
@@ -251,6 +286,9 @@ export default function ImportModal({
     }
 
     setIsImporting(true)
+    const controller = new AbortController()
+    commitController.current = controller
+    setIsCanceling(false)
     setFailedItems([])
     setImportProgress({ done: 0, total: selectedCandidates.length, title: selectedCandidates[0]?.title || '' })
 
@@ -269,37 +307,39 @@ export default function ImportModal({
         syncToActiveWorkspace:
           destination === 'existing' && Boolean(currentBook?.id && currentBook.id === targetBookId),
         onProgress: (done, total, title) => {
-          setImportProgress({ done, total, title })
+          if (commitController.current === controller) setImportProgress({ done, total, title })
         },
+        signal: controller.signal,
       })
-
-      if (result.totalImported > 0) {
-        addToast(formatImportSummaryToast(result), 'success')
+      if (commitController.current !== controller) return
+      const completed = mergeImportResults(lastResult, result)
+      setLastResult(completed)
+      if (result.createdBook) {
+        setDestination('existing')
+        setTargetBookId(result.bookId)
       }
-
-      if (result.failed.length > 0) {
-        setFailedItems(result.failed)
-        const failedTitles = new Set(result.failed.map((f) => f.title))
-        setCandidates((prev) =>
-          prev.filter((c) => c.selected && failedTitles.has(c.title.trim() || 'Untitled'))
-        )
-        addToast(
-          `${result.failed.length} item(s) could not be imported.`,
-          result.totalImported > 0 ? 'info' : 'error'
-        )
-        if (result.totalImported > 0) {
-          onImportComplete?.(result)
-        }
+      addToast(formatImportSummaryToast(completed), completed.failed.length && !completed.totalImported ? 'error' : completed.canceled || completed.failed.length ? 'info' : 'success')
+      if (completed.canceled || completed.failed.length > 0) {
+        setFailedItems(completed.failed)
+        setCandidates((prev) => getPendingImportCandidates(prev, result))
         return
       }
 
-      onImportComplete?.(result)
+      onImportComplete?.(completed)
       onClose()
     } catch (err: any) {
-      addToast(err?.message || 'Import failed.', 'error')
+      if (commitController.current !== controller) return
+      const error = `${err?.message || 'Import failed.'} The outcome could not be confirmed. Check the library/destination before trying again.`
+      setFailedItems(selectedCandidates.map(item => ({ id: item.id, title: item.title, kind: item.kind, error })))
+      setCandidates([])
+      addToast(error, 'error')
     } finally {
-      setIsImporting(false)
-      setImportProgress(null)
+      if (commitController.current === controller) {
+        commitController.current = null
+        setIsImporting(false)
+        setIsCanceling(false)
+        setImportProgress(null)
+      }
     }
   }
 
@@ -523,6 +563,9 @@ export default function ImportModal({
             </div>
 
             {/* Dropzone */}
+            <p className="text-xs text-surface-400">
+              Up to {IMPORT_LIMITS.maxFiles} files, {IMPORT_LIMITS.maxFileBytes / 1024 / 1024} MiB each and {IMPORT_LIMITS.maxInputBytes / 1024 / 1024} MiB selected in total. ZIP/DOCX contents are limited to {IMPORT_LIMITS.maxEntryBytes / 1024 / 1024} MiB per entry and {IMPORT_LIMITS.maxExpandedBytes / 1024 / 1024} MiB expanded per batch. Split larger exports into smaller batches.
+            </p>
             <div
               onDragOver={(e) => {
                 e.preventDefault()
@@ -568,6 +611,9 @@ export default function ImportModal({
                       Extracting chapters, characters, worldbuilding sheets, and timelines
                     </div>
                   </div>
+                  <Button variant="secondary" size="sm" onClick={(event) => { event.stopPropagation(); parseController.current?.abort() }}>
+                    Cancel reading
+                  </Button>
                 </>
               ) : (
                 <>
@@ -727,10 +773,11 @@ export default function ImportModal({
               <div className="flex items-start gap-2 rounded-xl border border-danger-500/30 bg-danger-500/10 px-3 py-2 text-xs text-danger-300">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <div className="space-y-0.5">
-                  <div className="font-semibold">Some items failed to import and remain listed for retry:</div>
+                  <div className="font-semibold">Some items were not fully imported. Review the destination before retrying these items; they are excluded from automatic retries:</div>
                   {failedItems.map((f, idx) => (
                     <div key={idx}>
                       {f.title} ({f.kind}): {f.error}
+                      {f.createdId ? ` Record ${f.createdId} was created; review its contents in the story.` : ' Creation could not be confirmed; check the story before trying again.'}
                     </div>
                   ))}
                 </div>
@@ -918,19 +965,33 @@ export default function ImportModal({
               </div>
             )}
 
+            {lastResult && !isImporting && (lastResult.canceled || lastResult.failed.length > 0) && (
+              <p role="status" className="rounded-lg border border-[hsl(var(--studio-edge))] p-3 text-sm text-surface-300">
+                {formatImportSummaryToast(lastResult)} Only items not yet started remain selected for import. Use Done to review the story.
+              </p>
+            )}
+
             {/* Footer */}
             <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--studio-edge))] pt-3">
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setStep('select')}
-                disabled={isImporting}
+                disabled={isImporting || isParsing}
               >
                 Back
               </Button>
               <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" onClick={onClose} disabled={isImporting}>
-                  Cancel
+                <Button variant="ghost" size="sm" onClick={() => {
+                  if (isImporting) {
+                    setIsCanceling(true)
+                    commitController.current?.abort()
+                  } else {
+                    if (lastResult) onImportComplete?.(lastResult)
+                    onClose()
+                  }
+                }} disabled={isCanceling || isParsing}>
+                  {isImporting ? isCanceling ? 'Stopping after current item…' : 'Stop after current item' : lastResult ? 'Done' : 'Cancel'}
                 </Button>
                 <Button
                   variant="primary"
@@ -938,6 +999,7 @@ export default function ImportModal({
                   onClick={handleCommit}
                   disabled={
                     isImporting ||
+                    isParsing ||
                     selectedCandidates.length === 0 ||
                     (destination === 'new' && !newBookTitle.trim())
                   }

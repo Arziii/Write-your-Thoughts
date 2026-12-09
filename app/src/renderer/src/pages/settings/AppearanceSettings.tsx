@@ -78,15 +78,11 @@ export default function AppearanceSettings({
   const {
     activeThemeId,
     mode,
-    syncEditorFont,
-    syncBookshelfTheme,
     mapTheme,
     customThemes,
     resolvedAssets,
     selectTheme,
     setMode,
-    setSyncEditorFont,
-    setSyncBookshelfTheme,
     setMapChromeTheme,
     setPreviewTheme,
     cacheResolvedAsset,
@@ -390,46 +386,6 @@ export default function AppearanceSettings({
             />
           </div>
 
-          <div className="grid gap-3 border-t border-[hsl(var(--studio-edge)/0.75)] pt-4 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-[hsl(var(--studio-edge)/0.65)] bg-surface-950/60 p-3">
-              <div>
-                <span className="block text-xs font-semibold text-surface-100">
-                  Sync Manuscript Font with Theme
-                </span>
-                <span className="mt-0.5 block text-[11px] text-surface-400">
-                  Automatically use the active theme&apos;s serif/sans font for chapter prose (or toggle off to keep your Aa picker choice).
-                </span>
-              </div>
-              <Switch
-                checked={syncEditorFont}
-                onCheckedChange={(next) => {
-                  setSyncEditorFont(next)
-                  onSyncPreferencesChanged?.()
-                }}
-                aria-label="Sync Manuscript Font with Theme"
-              />
-            </label>
-
-            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-lg border border-[hsl(var(--studio-edge)/0.65)] bg-surface-950/60 p-3">
-              <div>
-                <span className="block text-xs font-semibold text-surface-100">
-                  Use Global Theme on Dashboard Bookshelf
-                </span>
-                <span className="mt-0.5 block text-[11px] text-surface-400">
-                  Style the Dashboard bookcase with your active workspace theme colors and mode. You can also choose Global Theme or a fixed wood/slate finish from the Dashboard shelf menu.
-                </span>
-              </div>
-              <Switch
-                checked={syncBookshelfTheme}
-                onCheckedChange={(next) => {
-                  setSyncBookshelfTheme(next)
-                  onSyncPreferencesChanged?.()
-                }}
-                aria-label="Sync Dashboard Bookshelf with Theme"
-              />
-            </label>
-          </div>
-
           {/* Separate Map Theme Config */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[hsl(var(--studio-edge)/0.75)] pt-4">
             <div className="flex items-start gap-2.5">
@@ -448,7 +404,7 @@ export default function AppearanceSettings({
                 setMapChromeTheme(e.target.value as MapChromeThemeId)
                 onSyncPreferencesChanged?.()
               }}
-              className="w-52"
+              className="w-64"
             >
               <option value="follow-workspace">Follow Workspace Theme</option>
               <option value="cartographer-dark">Cartographer Dark (Isolated)</option>

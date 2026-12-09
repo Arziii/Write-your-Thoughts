@@ -34,13 +34,26 @@ export default function ToastContainer() {
             key={toast.id}
             role={toast.type === 'error' ? 'alert' : 'status'}
             className={cn(
-              'toast-enter flex items-start gap-3 px-4 py-3 rounded-lg border shadow-xl pointer-events-auto max-w-xs',
+              'toast-enter flex items-center gap-3 px-4 py-3 rounded-lg border shadow-xl pointer-events-auto max-w-sm',
               'bg-surface-850/95 backdrop-blur-sm',
               colors[toast.type]
             )}
           >
-            <Icon className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+            <Icon className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
             <p className="text-sm text-surface-200 flex-1">{toast.message}</p>
+            {toast.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  const action = toast.action
+                  removeToast(toast.id)
+                  if (action) void action.onClick()
+                }}
+                className="shrink-0 rounded-md border border-current/30 bg-current/10 px-2.5 py-1 text-xs font-semibold transition-colors hover:bg-current/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[hsl(var(--brand-green))]"
+              >
+                {toast.action.label}
+              </button>
+            )}
             <button
               type="button"
               aria-label="Dismiss notification"

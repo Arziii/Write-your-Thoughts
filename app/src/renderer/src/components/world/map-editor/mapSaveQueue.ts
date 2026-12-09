@@ -1,3 +1,5 @@
+export type MapSaveStatus = 'saved' | 'saving' | 'unsaved'
+
 export interface MapSaveQueue {
   enqueue: (payload: string) => void
   flush: () => Promise<boolean>
@@ -9,9 +11,19 @@ export interface MapSaveQueue {
  * when a disk write fails so edits are never silently discarded and can be retried
  * or awaited on application close.
  */
-export function createMapSaveQueue(writer: (payload: string) => Promise<void>): MapSaveQueue {
+export function createMapSaveQueue(
+  writer: (payload: string) => Promise<void>,
+  onStatusChange?: (status: MapSaveStatus) => void,
+): MapSaveQueue {
   let pendingPayload: string | null = null
   let activeFlight: Promise<boolean> | null = null
+  let status: MapSaveStatus = 'saved'
+
+  function updateStatus(next: MapSaveStatus) {
+    if (next === status) return
+    status = next
+    onStatusChange?.(next)
+  }
 
   const runLoop = async (): Promise<boolean> => {
     while (pendingPayload !== null) {
@@ -37,8 +49,15 @@ export function createMapSaveQueue(writer: (payload: string) => Promise<void>): 
       if (pendingPayload === null) return true
     }
     if (pendingPayload === null) return true
-    const flight = runLoop().finally(() => {
-      if (activeFlight === flight) activeFlight = null
+    updateStatus('saving')
+    const flight = runLoop().then(ok => {
+      if (!ok) updateStatus('unsaved')
+      return ok
+    }).finally(() => {
+      if (activeFlight === flight) {
+        activeFlight = null
+        if (pendingPayload === null) updateStatus('saved')
+      }
     })
     activeFlight = flight
     return flight
@@ -47,6 +66,7 @@ export function createMapSaveQueue(writer: (payload: string) => Promise<void>): 
   return {
     enqueue(payload: string) {
       pendingPayload = payload
+      updateStatus('saving')
     },
     flush,
     hasPending() {

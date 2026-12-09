@@ -4,6 +4,14 @@ import type { PointerEvent } from 'react'
 import type { AtlasTerrain } from './atlasPaths'
 import type { MapPoint } from './MapCanvas'
 import type { StampAsset } from './mapStampAssets'
+import {
+  getCachedStampSpriteUrl,
+  requestStampSprite,
+  STAMP_SPRITE_PAD_RATIO,
+  stampSpriteCacheKey,
+  subscribeStampSprite,
+} from './stampSpriteCache'
+import type { StampDetailTier } from './stampSpriteCache'
 
 export type StampSurface = Exclude<AtlasTerrain, 'cobblestone'>
 export const stampSurfaces: readonly StampSurface[] = [
@@ -317,10 +325,10 @@ function normalizeAngle(deg: number) {
 }
 
 export const MapStamp = memo(function MapStamp({
-  featureId, asset, point, size, angle, flipX, opacity, blend = 0.6, surface = 'dirt', surfaceAt, stampOrder, outlineFilterPrefix,
-  selected, editable, onSelect, onMove, onRotate, onResize,
+  featureId, asset, point, size, angle, flipX, opacity, blend = 0.6, surface = 'dirt', surfaceAt, stampOrder,
+  detailTier = 'low', selected, marqueeSelected = false, offsetX = 0, offsetY = 0, editable, onSelect, onMove, onRotate, onResize,
 }: {
-  featureId?: string
+  featureId: string
   asset: StampAsset
   point: MapPoint
   size: number
@@ -331,17 +339,21 @@ export const MapStamp = memo(function MapStamp({
   surface?: StampSurface
   surfaceAt?: (point: MapPoint) => StampSurface
   stampOrder?: 'auto' | 'front' | 'back'
-  outlineFilterPrefix?: string
+  detailTier?: StampDetailTier
   selected: boolean
+  marqueeSelected?: boolean
+  offsetX?: number
+  offsetY?: number
   editable: boolean
-  onSelect: () => void
-  onMove: (point: MapPoint) => void
-  onRotate?: (angle: number) => void
-  onResize?: (size: number) => void
+  onSelect: (id: string) => void
+  onMove: (id: string, point: MapPoint) => void
+  onRotate?: (id: string, angle: number) => void
+  onResize?: (id: string, size: number) => void
 }) {
   const [preview, setPreview] = useState<MapPoint | null>(null)
   const [previewAngle, setPreviewAngle] = useState<number | null>(null)
   const [previewSize, setPreviewSize] = useState<number | null>(null)
+  const [, setSpriteVersion] = useState(0)
   const stampRef = useRef<HTMLButtonElement>(null)
   const stopDrag = useRef<(() => void) | null>(null)
   const stopRotate = useRef<(() => void) | null>(null)
@@ -386,7 +398,7 @@ export const MapStamp = memo(function MapStamp({
       if (next.pointerId !== pointerId) return
       const position = dragPoint(next)
       cancel()
-      if (position && (position.x !== point.x || position.y !== point.y)) onMove(position)
+      if (position && (position.x !== point.x || position.y !== point.y)) onMove(featureId, position)
     }
     function cancelPointer(next: globalThis.PointerEvent) {
       if (next.pointerId === pointerId) cancel()
@@ -407,7 +419,7 @@ export const MapStamp = memo(function MapStamp({
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', cancelPointer)
     window.addEventListener('blur', cancel)
-    onSelect()
+    onSelect(featureId)
   }
 
   function startRotate(event: PointerEvent<HTMLSpanElement>) {
@@ -437,7 +449,7 @@ export const MapStamp = memo(function MapStamp({
       if (next.pointerId !== pointerId) return
       const finalAngle = computeAngle(next)
       cancel()
-      if (finalAngle !== angle) onRotate?.(finalAngle)
+      if (finalAngle !== angle) onRotate?.(featureId, finalAngle)
     }
     function cancelPointer(next: globalThis.PointerEvent) {
       if (next.pointerId === pointerId) cancel()
@@ -490,7 +502,7 @@ export const MapStamp = memo(function MapStamp({
       if (next.pointerId !== pointerId) return
       const finalSize = computeSize(next)
       cancel()
-      if (finalSize !== size) onResize?.(finalSize)
+      if (finalSize !== size) onResize?.(featureId, finalSize)
     }
     function cancelPointer(next: globalThis.PointerEvent) {
       if (next.pointerId === pointerId) cancel()
@@ -515,10 +527,33 @@ export const MapStamp = memo(function MapStamp({
   }
 
   const activeSurface = preview && surfaceAt ? surfaceAt(preview) : surface
-  const visuals = stampBlendVisuals(activeSurface, asset.category, blend, stampOrder, outlineFilterPrefix, asset.id)
+  const targetKey = stampSpriteCacheKey(asset.id, asset.category, activeSurface, blend, stampOrder, detailTier)
+  const fallbackLowKey = detailTier === 'high'
+    ? stampSpriteCacheKey(asset.id, asset.category, activeSurface, blend, stampOrder, 'low')
+    : null
+  const exactBakedUrl = targetKey
+    ? (getCachedStampSpriteUrl(targetKey) ?? requestStampSprite(asset, activeSurface, blend, stampOrder, detailTier))
+    : null
+  // While upgrading from zoomed-out low-LOD to zoomed-in high-LOD, keep showing the low-LOD sprite so there's zero flash.
+  const bakedUrl = exactBakedUrl ?? (fallbackLowKey ? getCachedStampSpriteUrl(fallbackLowKey) : null)
+
+  useEffect(() => {
+    if (!targetKey || exactBakedUrl) return
+    return subscribeStampSprite(targetKey, () => setSpriteVersion(v => v + 1))
+  }, [targetKey, exactBakedUrl])
+
+  // Pass no outlineFilterPrefix: baked sprites already include perimeter wrap, shadow & edge feathering with zero live SVG blur cost.
+  const visuals = stampBlendVisuals(activeSurface, asset.category, blend, stampOrder, undefined, asset.id)
+  const showAmbientSpans = !bakedUrl || detailTier === 'high'
   const artwork = (
-    <span className="relative block w-full" style={{ opacity: opacity * visuals.submergedOpacity }}>
-      {visuals.wakeBackground && (
+    <span
+      className="relative block w-full"
+      style={{
+        aspectRatio: `${asset.width} / ${asset.height}`,
+        opacity: opacity * visuals.submergedOpacity,
+      }}
+    >
+      {showAmbientSpans && visuals.wakeBackground && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 -translate-x-1/2"
@@ -530,7 +565,7 @@ export const MapStamp = memo(function MapStamp({
           }}
         />
       )}
-      {visuals.shadowBackground && (
+      {showAmbientSpans && visuals.shadowBackground && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute -translate-x-1/2"
@@ -543,35 +578,62 @@ export const MapStamp = memo(function MapStamp({
           }}
         />
       )}
-      <img
-        src={asset.url}
-        alt=""
-        draggable={false}
-        className="relative block h-auto w-full"
-        style={{
-          filter: visuals.filter,
-          WebkitMaskImage: visuals.maskImage,
-          maskImage: visuals.maskImage,
-          transform: flipX ? 'scaleX(-1)' : undefined,
-        }}
-      />
+      {bakedUrl ? (
+        <img
+          src={bakedUrl}
+          alt=""
+          draggable={false}
+          decoding="async"
+          className="pointer-events-none absolute max-w-none"
+          style={{
+            left: `${-STAMP_SPRITE_PAD_RATIO * 100}%`,
+            top: `${-STAMP_SPRITE_PAD_RATIO * 100}%`,
+            width: `${(1 + STAMP_SPRITE_PAD_RATIO * 2) * 100}%`,
+            height: `${(1 + STAMP_SPRITE_PAD_RATIO * 2) * 100}%`,
+            transform: flipX ? 'scaleX(-1)' : undefined,
+          }}
+        />
+      ) : (
+        <img
+          src={asset.url}
+          alt=""
+          draggable={false}
+          decoding="async"
+          className="relative block h-full w-full"
+          style={{
+            filter: visuals.filter,
+            WebkitMaskImage: visuals.maskImage,
+            maskImage: visuals.maskImage,
+            transform: flipX ? 'scaleX(-1)' : undefined,
+          }}
+        />
+      )}
     </span>
   )
   const style = {
-    left: `${position.x * 100}%`,
-    top: `${position.y * 100}%`,
+    left: `${(position.x + offsetX) * 100}%`,
+    top: `${(position.y + offsetY) * 100}%`,
     width: `${stampWidthFraction(asset, displaySize) * 100}%`,
     transform: `translate(-50%, -50%) rotate(${displayAngle}deg)`,
   }
 
-  if (!editable) return <div className="absolute" style={style}>{artwork}</div>
+  if (!editable) {
+    return (
+      <div
+        className={`absolute ${marqueeSelected ? 'rounded-sm outline outline-1 outline-dashed outline-offset-1 outline-[hsl(var(--brand-green))]' : ''}`}
+        style={style}
+      >
+        {artwork}
+      </div>
+    )
+  }
 
   return (
     <button ref={stampRef} type="button" data-map-feature-id={featureId}
       className={`pointer-events-auto absolute cursor-grab rounded-sm active:cursor-grabbing ${selected ? 'outline outline-1 outline-offset-2 outline-accent-600' : ''}`}
       style={style} aria-label={`Select ${asset.label} stamp`} aria-pressed={selected}
       onPointerDown={startDrag}
-      onClick={event => { if (event.detail === 0) onSelect() }}
+      onClick={event => { if (event.detail === 0) onSelect(featureId) }}
     >
       {artwork}
       {selected && onRotate && (

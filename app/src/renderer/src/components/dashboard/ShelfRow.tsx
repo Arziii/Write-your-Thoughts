@@ -278,7 +278,7 @@ export default function ShelfRow({
       </div>
 
       {/* Shelf Rows (each chunk rests cleanly on its own plank) */}
-      <div className="space-y-5 overflow-visible">
+      <div className="space-y-3.5 overflow-visible">
         {rows.map((rowBooks, rowIndex) => (
           <div
             key={`${shelf.id}-row-${rowIndex}`}
@@ -287,7 +287,7 @@ export default function ShelfRow({
             {/* Books Standing Area */}
             <div
               className={cn(
-                'relative z-10 flex min-h-[196px] items-end overflow-visible px-4 pt-3',
+                'relative z-10 flex min-h-[164px] items-end overflow-visible px-4 pt-1.5',
                 viewMode === 'covers' ? 'gap-5' : 'gap-2.5'
               )}
             >

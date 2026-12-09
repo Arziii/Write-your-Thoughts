@@ -417,6 +417,7 @@ function createTables(): void {
       cloud_id TEXT,
       created_at TEXT DEFAULT (datetime('now')),
       updated_at TEXT DEFAULT (datetime('now')),
+      deleted_at TEXT DEFAULT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id)
     )
   `)
@@ -1005,6 +1006,14 @@ function createTables(): void {
     database.run(`ALTER TABLE books ADD COLUMN author_name TEXT DEFAULT ''`)
   } catch (e) {
     // Column might already exist
+  }
+
+  try {
+    database.run(`ALTER TABLE books ADD COLUMN deleted_at TEXT DEFAULT NULL`)
+  } catch (e: any) {
+    if (!e?.message?.includes('duplicate column name')) {
+      console.error('Migration error adding books.deleted_at:', e)
+    }
   }
 
   // Phase 13 Migrations for timeline_events

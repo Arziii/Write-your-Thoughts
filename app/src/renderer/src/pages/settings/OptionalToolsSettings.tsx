@@ -25,6 +25,7 @@ import {
   type OptionalToolDownloadProgress,
 } from '../../../../shared/optionalTools'
 import { getKokoroApi } from '../../services/readAloud'
+import { isKokoroReady, kokoroStatusMessage, type KokoroStatus } from '../../../../shared/kokoro'
 import { useToastStore } from '../../stores/toastStore'
 import { Button, Input, SectionCard } from '../../components/ui/primitives'
 import { cn } from '../../utils'
@@ -205,6 +206,7 @@ export default function OptionalToolsSettings() {
   const [customModelTag, setCustomModelTag] = useState('')
   const [deletingModel, setDeletingModel] = useState<string | null>(null)
   const [removingKokoro, setRemovingKokoro] = useState(false)
+  const [kokoroStatus, setKokoroStatus] = useState<KokoroStatus | null>(null)
   const [showManualOllama, setShowManualOllama] = useState(false)
   const [downloads, setDownloads] = useState<Record<string, OptionalToolDownloadProgress>>({})
   const [comfyStatus, setComfyStatus] = useState<ComfyUIStatus | null>(null)
@@ -215,7 +217,17 @@ export default function OptionalToolsSettings() {
     [ollamaModels]
   )
 
-  const checkTool = useCallback(async (id: ToolId) => {
+  const checkTool = useCallback(async (id: ToolId, options?: { userInitiated?: boolean }) => {
+    const startedAt = performance.now()
+    const waitMinimumFeedback = async () => {
+      if (!options?.userInitiated) return
+      const elapsed = performance.now() - startedAt
+      const remaining = 450 - elapsed
+      if (remaining > 0) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, remaining))
+      }
+    }
+
     setStatuses((prev) => ({
       ...prev,
       [id]: { kind: 'checking', detail: 'Checking…' },
@@ -223,6 +235,7 @@ export default function OptionalToolsSettings() {
 
     if (id === 'ollama') {
       if (window.api.isMock) {
+        await waitMinimumFeedback()
         setOllamaModels([])
         setStatuses((prev) => ({
           ...prev,
@@ -232,6 +245,7 @@ export default function OptionalToolsSettings() {
       }
       try {
         const res = await window.api.optionalTools.ollamaListModels()
+        await waitMinimumFeedback()
         if (res.running) {
           setOllamaModels(res.models)
           const count = res.models.length
@@ -253,6 +267,7 @@ export default function OptionalToolsSettings() {
           ollama: { kind: 'missing', detail: 'Not detected on :11434' },
         }))
       } catch (err) {
+        await waitMinimumFeedback()
         const message = err instanceof Error ? err.message : ''
         setOllamaModels([])
         setStatuses((prev) => ({
@@ -270,6 +285,7 @@ export default function OptionalToolsSettings() {
 
     if (id === 'lmstudio') {
       if (window.api.isMock) {
+        await waitMinimumFeedback()
         setStatuses((prev) => ({
           ...prev,
           lmstudio: { kind: 'missing', detail: 'Desktop app required' },
@@ -279,8 +295,10 @@ export default function OptionalToolsSettings() {
       try {
         const res = await window.api.localAI.request({
           baseUrl: 'http://localhost:1234/v1',
+          headers: {},
           timeout: 4000,
         })
+        await waitMinimumFeedback()
         if (res.status >= 200 && res.status < 300) {
           const count = parseModelCount(res.body)
           setStatuses((prev) => ({
@@ -297,6 +315,7 @@ export default function OptionalToolsSettings() {
           lmstudio: { kind: 'missing', detail: `Not ready (HTTP ${res.status})` },
         }))
       } catch {
+        await waitMinimumFeedback()
         setStatuses((prev) => ({
           ...prev,
           lmstudio: { kind: 'missing', detail: 'Not detected on :1234' },
@@ -307,6 +326,7 @@ export default function OptionalToolsSettings() {
 
     if (id === 'comfyui') {
       if (window.api.isMock) {
+        await waitMinimumFeedback()
         setComfyStatus(null)
         setStatuses((prev) => ({
           ...prev,
@@ -316,6 +336,7 @@ export default function OptionalToolsSettings() {
       }
       try {
         const res = await window.api.optionalTools.comfyuiStatus()
+        await waitMinimumFeedback()
         setComfyStatus(res)
         if (res.running) {
           const count = res.checkpoints.length
@@ -350,6 +371,7 @@ export default function OptionalToolsSettings() {
           comfyui: { kind: 'missing', detail: 'Not detected on :8188' },
         }))
       } catch (err) {
+        await waitMinimumFeedback()
         const message = err instanceof Error ? err.message : ''
         setComfyStatus(null)
         setStatuses((prev) => ({
@@ -366,37 +388,44 @@ export default function OptionalToolsSettings() {
     }
 
     try {
-      const available = await getKokoroApi().available()
+      const status = await getKokoroApi().status()
+      await waitMinimumFeedback()
+      setKokoroStatus(status)
       setStatuses((prev) => ({
         ...prev,
-        kokoro: available
-          ? { kind: 'ready', detail: 'Installed on this device' }
-          : { kind: 'missing', detail: 'Not installed (optional)' },
+        kokoro: isKokoroReady(status)
+          ? { kind: 'ready', detail: 'Runtime and voices installed' }
+          : { kind: 'missing', detail: status.runtimeInstalled ? 'Voice pack missing' : 'Runtime not included' },
       }))
     } catch {
+      await waitMinimumFeedback()
+      setKokoroStatus(null)
       setStatuses((prev) => ({
         ...prev,
-        kokoro: { kind: 'missing', detail: 'Not detected' },
+        kokoro: { kind: 'missing', detail: 'Could not check — restart desktop app' },
       }))
     }
   }, [])
 
-  const handleCheckAll = useCallback(async () => {
-    setCheckingAll(true)
-    try {
-      await Promise.all([
-        checkTool('ollama'),
-        checkTool('lmstudio'),
-        checkTool('comfyui'),
-        checkTool('kokoro'),
-      ])
-    } finally {
-      setCheckingAll(false)
-    }
-  }, [checkTool])
+  const handleCheckAll = useCallback(
+    async (userInitiated = false) => {
+      setCheckingAll(true)
+      try {
+        await Promise.all([
+          checkTool('ollama', { userInitiated }),
+          checkTool('lmstudio', { userInitiated }),
+          checkTool('comfyui', { userInitiated }),
+          checkTool('kokoro', { userInitiated }),
+        ])
+      } finally {
+        setCheckingAll(false)
+      }
+    },
+    [checkTool]
+  )
 
   useEffect(() => {
-    void handleCheckAll()
+    void handleCheckAll(false)
   }, [handleCheckAll])
 
   useEffect(() => {
@@ -478,6 +507,10 @@ export default function OptionalToolsSettings() {
   }
 
   const handleDownloadKokoro = async () => {
+    if (!kokoroStatus?.runtimeInstalled) {
+      addToast('This build needs the optional Kokoro runtime before voice files can be used. System Voices remain available for read aloud.', 'info')
+      return
+    }
     const jobId = 'kokoro'
     setDownloads((prev) => ({
       ...prev,
@@ -494,7 +527,7 @@ export default function OptionalToolsSettings() {
       return next
     })
     if (res.success) {
-      addToast('Kokoro Offline Voices installed and ready!', 'success')
+      addToast('Kokoro voice files downloaded. Checking availability…', 'success')
       await checkTool('kokoro')
     } else if (res.canceled) {
       addToast('Canceled Kokoro voice download.', 'info')
@@ -510,7 +543,7 @@ export default function OptionalToolsSettings() {
       if (res.success) {
         addToast(
           res.stillBundled
-            ? 'Removed downloaded Kokoro voices (bundled app voices remain active).'
+            ? 'Removed downloaded Kokoro voice files. Bundled files remain; check status for runtime availability.'
             : 'Removed downloaded Kokoro voices.',
           'info'
         )
@@ -562,11 +595,15 @@ export default function OptionalToolsSettings() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => void handleCheckAll()}
+            onClick={() => void handleCheckAll(true)}
             disabled={checkingAll}
           >
-            <RefreshCw className={cn('h-3.5 w-3.5', checkingAll && 'animate-spin')} />
-            Check All Statuses
+            {checkingAll ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {checkingAll ? 'Checking…' : 'Check All Statuses'}
           </Button>
         }
       >
@@ -615,10 +652,15 @@ export default function OptionalToolsSettings() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => void checkTool('ollama')}
+                    onClick={() => void checkTool('ollama', { userInitiated: true })}
                     disabled={statuses.ollama.kind === 'checking'}
                   >
-                    Check Status
+                    {statuses.ollama.kind === 'checking' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    {statuses.ollama.kind === 'checking' ? 'Checking…' : 'Check Status'}
                   </Button>
                   <a
                     href="https://ollama.com/download"
@@ -810,8 +852,16 @@ export default function OptionalToolsSettings() {
       >
         <div className="space-y-3">
           <p className="text-xs leading-relaxed text-surface-300">
-            Built-in <strong>System Voices (Windows Speech)</strong> already work offline out of the box with zero downloads. Download the verified Kokoro voice pack below if you want studio-grade narration and WAV audiobook export (no AI text writing involved).
+            <strong>System Voices</strong> use installed device voices for offline read aloud without a Kokoro download. Neural playback and WAV export require both the optional Kokoro runtime and a voice pack (~330 MB).
           </p>
+          <p role="status" className="text-xs leading-relaxed text-surface-300">
+            {kokoroStatus ? kokoroStatusMessage(kokoroStatus) : 'Check Status to inspect Kokoro. If the check fails, open or restart the desktop app.'}
+          </p>
+          {kokoroStatus && !kokoroStatus.runtimeInstalled && (
+            <p className="text-xs leading-relaxed text-surface-400">
+              The default distribution uses System Voices. Personal source builds can add the optional runtime using the repository’s Setup guide, then restart and check status. The voice-pack download does not install the runtime.
+            </p>
+          )}
 
           {kokoroProgress && (
             <DownloadProgressBar
@@ -822,11 +872,11 @@ export default function OptionalToolsSettings() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-2">
-              {statuses.kokoro.kind !== 'ready' ? (
+              {!kokoroStatus?.modelInstalled ? (
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={Boolean(kokoroProgress) || window.api.isMock}
+                  disabled={Boolean(kokoroProgress) || window.api.isMock || !kokoroStatus?.runtimeInstalled || statuses.kokoro.kind === 'checking'}
                   onClick={() => void handleDownloadKokoro()}
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -836,7 +886,7 @@ export default function OptionalToolsSettings() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={removingKokoro || window.api.isMock}
+                  disabled={removingKokoro || Boolean(kokoroProgress) || window.api.isMock}
                   onClick={() => void handleRemoveKokoro()}
                 >
                   {removingKokoro ? (
@@ -851,10 +901,15 @@ export default function OptionalToolsSettings() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => void checkTool('kokoro')}
+                onClick={() => void checkTool('kokoro', { userInitiated: true })}
                 disabled={statuses.kokoro.kind === 'checking'}
               >
-                Check Status
+                {statuses.kokoro.kind === 'checking' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                {statuses.kokoro.kind === 'checking' ? 'Checking…' : 'Check Status'}
               </Button>
             </div>
 
@@ -907,10 +962,15 @@ export default function OptionalToolsSettings() {
             <Button
               variant="secondary"
               size="xs"
-              onClick={() => void checkTool('lmstudio')}
+              onClick={() => void checkTool('lmstudio', { userInitiated: true })}
               disabled={statuses.lmstudio.kind === 'checking'}
             >
-              Check Status
+              {statuses.lmstudio.kind === 'checking' ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3 w-3" />
+              )}
+              {statuses.lmstudio.kind === 'checking' ? 'Checking…' : 'Check Status'}
             </Button>
           </div>
         </div>
@@ -999,10 +1059,15 @@ export default function OptionalToolsSettings() {
               <Button
                 variant="secondary"
                 size="xs"
-                onClick={() => void checkTool('comfyui')}
+                onClick={() => void checkTool('comfyui', { userInitiated: true })}
                 disabled={statuses.comfyui.kind === 'checking'}
               >
-                Check Status
+                {statuses.comfyui.kind === 'checking' ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3 w-3" />
+                )}
+                {statuses.comfyui.kind === 'checking' ? 'Checking…' : 'Check Status'}
               </Button>
             </div>
             <a

@@ -1,4 +1,4 @@
-import { BoxSelect, CheckSquare, ChevronDown, ChevronRight, Droplets, Eye, EyeOff, FlipHorizontal2, FolderTree, Globe, Layers, Mountain, Pentagon, RotateCcw, RotateCw, Route, Ruler, Search, Shapes, Sliders, Square, Trash2, Trees, Type, Warehouse, X } from 'lucide-react'
+import { BoxSelect, Check, CheckSquare, ChevronDown, ChevronRight, Copy, Droplets, Eye, EyeOff, FlipHorizontal2, FolderTree, Globe, Layers, Mountain, Pentagon, RotateCcw, RotateCw, Route, Ruler, Search, Shapes, Sliders, Square, Trash2, Trees, Type, Warehouse, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { cn } from '../../../utils'
 import { Switch } from '../../ui/primitives'
@@ -109,6 +109,15 @@ interface MapInspectorProps {
   setForestDensity: (density: number) => void
   forestVariation: number
   setForestVariation: (variation: number) => void
+  scatterSize: number
+  setScatterSize: (size: number) => void
+  stampMode: 'single' | 'scatter'
+  setStampMode: (mode: 'single' | 'scatter') => void
+  scatterIds: string[]
+  onToggleScatterId: (id: string) => void
+  onClearScatterIds: () => void
+  worldPack: string
+  setWorldPack: (pack: string) => void
   brushHint: string
   stampCategory: string | null
   activeStampCategory?: { id: string; label: string }
@@ -157,6 +166,16 @@ interface MapInspectorProps {
   measurePoints: MapPoint[]
   onUndoMeasurePoint: () => void
   onClearMeasure: () => void
+  marqueeFeatures: InspectorFeature[]
+  onClearMarquee: () => void
+  onDuplicateMarquee: () => void
+  onDeleteMarquee: () => void
+  onScaleMarqueeRelative: (factor: number) => void
+  onSetMarqueeScale: (size: number) => void
+  onSetMarqueeOpacity: (opacityPct: number) => void
+  onSetMarqueeOrder: (order: 'auto' | 'front' | 'back') => void
+  onFlipMarquee: () => void
+  onToggleMarqueeVisibility: (visible: boolean) => void
 }
 
 const controlClass =
@@ -673,7 +692,10 @@ export default function MapInspector(props: MapInspectorProps) {
     generateTerrain, setGenerateTerrain, smartTextureScale, setSmartTextureScale,
     textureScale, setTextureScale, terrainBlend, setTerrainBlend, rotation, setRotation,
     terrainName, setTerrainName, waterName, setWaterName, recentTextures, fillMap,
-    forestDensity, setForestDensity, forestVariation, setForestVariation, brushHint,
+    forestDensity, setForestDensity, forestVariation, setForestVariation,
+    scatterSize, setScatterSize, stampMode, setStampMode,
+    scatterIds, onToggleScatterId, onClearScatterIds,
+    worldPack, setWorldPack, brushHint,
     stampCategory, activeStampCategory, stampId, setStampId, stampScale, setStampScale,
     stampAngle, setStampAngle, stampFlipX, setStampFlipX,
     stampOpacity, setStampOpacity, stampBlend, setStampBlend, stampOrder, setStampOrder,
@@ -682,9 +704,11 @@ export default function MapInspector(props: MapInspectorProps) {
     features, selected, selectedId, selectLayer, toggleLayerVisibility, setLayersVisibility, deleteLayer, deleteLayers, onLayerContextMenu,
     updateFeature, reorderStamp, duplicateSelectedStamp, draftActive, appendingPath, setAppendingPath,
     mapScale, updateMapScale, measurePoints, onUndoMeasurePoint, onClearMeasure,
+    marqueeFeatures, onClearMarquee, onDuplicateMarquee, onDeleteMarquee,
+    onScaleMarqueeRelative, onSetMarqueeScale, onSetMarqueeOpacity,
+    onSetMarqueeOrder, onFlipMarquee, onToggleMarqueeVisibility,
   } = props
 
-  const [worldPack, setWorldPack] = useState<string>('all')
   const [stampSearch, setStampSearch] = useState('')
   const [layerSearch, setLayerSearch] = useState('')
   const [layerTypeFilter, setLayerTypeFilter] = useState<'all' | 'terrain' | 'paths' | 'stamps' | 'labels'>('all')
@@ -781,6 +805,167 @@ export default function MapInspector(props: MapInspectorProps) {
                 <p className="text-[11px] text-surface-500">Tips: Hold <kbd className="rounded border border-[hsl(var(--studio-edge))] px-1">Space</kbd> + drag to pan while painting, or use <kbd className="rounded border border-[hsl(var(--studio-edge))] px-1">[</kbd> / <kbd className="rounded border border-[hsl(var(--studio-edge))] px-1">]</kbd> to resize.</p>
               </div>
             )}
+
+            {tool === 'Marquee' && (() => {
+              const count = marqueeFeatures.length
+              const hasStamps = marqueeFeatures.some(f => f.tool === 'Stamp')
+              const anyVisible = marqueeFeatures.some(f => !f.hidden)
+              const avgScalePct = count
+                ? Math.round((marqueeFeatures.reduce((sum, f) => sum + f.size, 0) / count) * 100)
+                : 100
+              const avgOpacityPct = count
+                ? Math.round((marqueeFeatures.reduce((sum, f) => sum + (f.opacity ?? 1), 0) / count) * 100)
+                : 100
+              const stampOrders = new Set(marqueeFeatures.filter(f => f.tool === 'Stamp').map(f => f.stampOrder ?? 'auto'))
+              const commonOrder = stampOrders.size === 1 ? ([...stampOrders][0] as 'auto' | 'front' | 'back') : 'auto'
+              return (
+                <div className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-serif text-sm font-semibold text-surface-100">Rectangular Marquee</h3>
+                    {count > 0 && (
+                      <span className="rounded-full border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[hsl(var(--brand-green))]">
+                        {count} selected
+                      </span>
+                    )}
+                  </div>
+
+                  {count === 0 ? (
+                    <div className="space-y-2 rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-3 text-surface-400">
+                      <p className="leading-relaxed">
+                        Drag a rectangle on the map to select multiple stamps and labels at once.
+                      </p>
+                      <p className="text-[11px] text-surface-500">
+                        Hold <kbd className="rounded border border-[hsl(var(--studio-edge))] px-1">Shift</kbd> + drag to add to selection. Land and rivers stay untouched.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="rounded-md border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] px-2.5 py-2 text-[11px] leading-snug text-surface-300">
+                        Drag inside the dashed box on the map to move all {count} item{count === 1 ? '' : 's'} together.
+                      </p>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={onDuplicateMarquee}
+                          title="Duplicate selected items (Ctrl+D)"
+                          className={cn(controlClass, 'inline-flex items-center justify-center gap-1.5 py-1.5 font-medium hover:bg-surface-850')}
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Duplicate</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onToggleMarqueeVisibility(!anyVisible)}
+                          className={cn(controlClass, 'inline-flex items-center justify-center gap-1.5 py-1.5 font-medium hover:bg-surface-850')}
+                        >
+                          {anyVisible ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                          <span>{anyVisible ? 'Hide all' : 'Show all'}</span>
+                        </button>
+                        {hasStamps && (
+                          <button
+                            type="button"
+                            onClick={onFlipMarquee}
+                            className={cn(controlClass, 'inline-flex items-center justify-center gap-1.5 py-1.5 font-medium hover:bg-surface-850')}
+                          >
+                            <FlipHorizontal2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Flip</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={onDeleteMarquee}
+                          title="Delete selected items (Delete)"
+                          className={cn(
+                            controlClass,
+                            'inline-flex items-center justify-center gap-1.5 border-danger-500/35 py-1.5 font-medium text-danger-500 hover:bg-danger-500/10',
+                            !hasStamps && 'col-span-2'
+                          )}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Delete ({count})</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-2 rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper)/0.6)] p-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-surface-200">Scale group</span>
+                          <span className="tabular-nums text-surface-400">avg {avgScalePct}%</span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {[
+                            { label: '-20%', factor: 0.8 },
+                            { label: '-10%', factor: 0.9 },
+                            { label: '+10%', factor: 1.1 },
+                            { label: '+20%', factor: 1.2 },
+                          ].map(step => (
+                            <button
+                              key={step.label}
+                              type="button"
+                              onClick={() => onScaleMarqueeRelative(step.factor)}
+                              className={cn(controlClass, 'px-1 py-1 text-center text-[11px] tabular-nums hover:bg-surface-850')}
+                            >
+                              {step.label}
+                            </button>
+                          ))}
+                        </div>
+                        <label className="grid gap-1 pt-0.5">
+                          <span className="text-[11px] text-surface-400">Set uniform scale</span>
+                          <input
+                            type="range"
+                            min="10"
+                            max="200"
+                            value={Math.max(10, Math.min(200, avgScalePct))}
+                            aria-label="Set uniform group scale"
+                            onChange={event => onSetMarqueeScale(event.target.valueAsNumber / 100)}
+                            className="w-full accent-[hsl(var(--brand-green))]"
+                          />
+                        </label>
+                      </div>
+
+                      <label className="grid gap-1">
+                        <div className="flex justify-between">
+                          <span>Opacity</span>
+                          <span className="tabular-nums">{avgOpacityPct}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={avgOpacityPct}
+                          aria-label="Group opacity"
+                          onChange={event => onSetMarqueeOpacity(event.target.valueAsNumber)}
+                          className="w-full accent-[hsl(var(--brand-green))]"
+                        />
+                      </label>
+
+                      {hasStamps && (
+                        <label className="grid gap-1">
+                          <span>Stacking order</span>
+                          <select
+                            className={controlClass}
+                            value={commonOrder}
+                            onChange={event => onSetMarqueeOrder(event.target.value as 'auto' | 'front' | 'back')}
+                          >
+                            <option value="auto">Automatic by frame bottom</option>
+                            <option value="front">In front of stamps</option>
+                            <option value="back">Behind stamps</option>
+                          </select>
+                        </label>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={onClearMarquee}
+                        className={cn(controlClass, 'w-full py-1.5 text-center text-surface-300 hover:bg-surface-850 hover:text-surface-100')}
+                      >
+                        Clear selection (Esc)
+                      </button>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
 
             {tool === 'Ruler' && (
               <RulerInspector
@@ -1141,17 +1326,40 @@ export default function MapInspector(props: MapInspectorProps) {
                     </span>
                   )}
                 </div>
-                {stampCategory === 'forests' && (
-                  <label className="grid gap-1">
-                    <span className="text-surface-400">Placement mode</span>
-                    <select className={controlClass} value={isScattering ? 'scatter' : 'single'}
-                      onChange={event => chooseTool(event.target.value === 'scatter' ? 'Forest scatter' : 'Forest')}>
-                      <option value="single">Single stamp</option>
-                      <option value="scatter">Forest scatter</option>
-                    </select>
-                  </label>
-                )}
-                {isScattering ? (
+                <div
+                  className="grid grid-cols-2 gap-1 rounded-md border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-0.5"
+                  role="group"
+                  aria-label="Stamp placement mode"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={stampMode === 'single'}
+                    onClick={() => setStampMode('single')}
+                    className={cn(
+                      'rounded px-2 py-1 text-[11px] font-medium transition-colors',
+                      stampMode === 'single'
+                        ? 'bg-[hsl(var(--brand-green))] text-[hsl(var(--brand-green-fg))] shadow-sm'
+                        : 'text-surface-300 hover:bg-surface-850 hover:text-surface-100'
+                    )}
+                  >
+                    Single stamp
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={stampMode === 'scatter'}
+                    onClick={() => setStampMode('scatter')}
+                    className={cn(
+                      'rounded px-2 py-1 text-[11px] font-medium transition-colors',
+                      stampMode === 'scatter'
+                        ? 'bg-[hsl(var(--brand-green))] text-[hsl(var(--brand-green-fg))] shadow-sm'
+                        : 'text-surface-300 hover:bg-surface-850 hover:text-surface-100'
+                    )}
+                  >
+                    Scatter brush
+                  </button>
+                </div>
+
+                {isScattering && (
                   <>
                     <div className="space-y-1.5">
                       <div className="flex justify-between"><span>Brush size</span><output className="tabular-nums">{brushSize}</output></div>
@@ -1160,6 +1368,12 @@ export default function MapInspector(props: MapInspectorProps) {
                         onChange={event => setBrushSize(event.target.valueAsNumber)}
                         className="w-full accent-[hsl(var(--brand-green))]" />
                     </div>
+                    <label className="grid gap-1">
+                      <div className="flex justify-between"><span>Stamp size</span><output className="tabular-nums">{scatterSize}%</output></div>
+                      <input type="range" min="15" max="150" value={scatterSize} aria-label="Scatter stamp size"
+                        onChange={event => setScatterSize(event.target.valueAsNumber)}
+                        className="w-full accent-[hsl(var(--brand-green))]" />
+                    </label>
                     <label className="grid gap-1">
                       <div className="flex justify-between"><span>Density</span><output className="tabular-nums">{forestDensity}%</output></div>
                       <input type="range" min="0" max="100" value={forestDensity} onChange={event => setForestDensity(event.target.valueAsNumber)}
@@ -1170,85 +1384,122 @@ export default function MapInspector(props: MapInspectorProps) {
                       <input type="range" min="0" max="60" value={forestVariation} onChange={event => setForestVariation(event.target.valueAsNumber)}
                         className="w-full accent-[hsl(var(--brand-green))]" />
                     </label>
-                    <p role="status" className="text-[11px] text-surface-400">{brushHint || 'Drag over painted land to scatter tree clusters.'}</p>
+                    <p role="status" className="text-[11px] text-surface-400">
+                      {brushHint || 'Drag over painted land to scatter clusters.'}
+                    </p>
+                    <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                      <span className="font-medium text-surface-300">
+                        {scatterIds.length > 0 ? `${scatterIds.length} stamp${scatterIds.length === 1 ? '' : 's'} picked` : 'Mix all (click to pick)'}
+                      </span>
+                      {scatterIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={onClearScatterIds}
+                          className="text-[11px] font-medium text-[hsl(var(--brand-green))] hover:underline"
+                        >
+                          Use all
+                        </button>
+                      )}
+                    </div>
                   </>
-                ) : (
-                  <>
-                    {stampCategory === 'world' && (
-                      <div className="space-y-2">
-                        <div className="relative">
-                          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-400" aria-hidden="true" />
-                          <input
-                            type="text"
-                            value={stampSearch}
-                            onChange={event => setStampSearch(event.target.value)}
-                            placeholder="Search 120 stamps..."
-                            aria-label="Search world stamps"
-                            className={cn(controlClass, 'w-full pl-7 pr-7')}
-                          />
-                          {stampSearch && (
-                            <button
-                              type="button"
-                              aria-label="Clear stamp search"
-                              onClick={() => setStampSearch('')}
-                              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-surface-400 hover:bg-surface-850 hover:text-surface-100"
-                            >
-                              <X className="h-3 w-3" aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-1" role="group" aria-label="World stamp packs">
-                          {[{ id: 'all', shortLabel: 'All', label: 'All packs' }, ...worldStampCategories].map(pack => {
-                            const active = worldPack === pack.id
-                            return (
-                              <button
-                                key={pack.id}
-                                type="button"
-                                title={pack.label}
-                                aria-pressed={active}
-                                onClick={() => setWorldPack(pack.id)}
-                                className={cn(
-                                  controlClass,
-                                  'px-1.5 py-0.5 text-[10px] font-medium transition-colors',
-                                  active && '!border-[hsl(var(--brand-green))] bg-[hsl(var(--brand-green-bg))] !text-[hsl(var(--brand-green))]'
-                                )}
-                              >
-                                {pack.shortLabel}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
-                    {visibleStamps.length > 0 ? (
-                      <div className={cn(
-                        'grid grid-cols-2 gap-1.5',
-                        stampCategory === 'world' && 'max-h-[340px] overflow-y-auto pr-0.5'
-                      )}>
-                        {visibleStamps.map(asset => (
-                          <button key={asset.id} type="button" aria-pressed={stampId === asset.id}
+                )}
+
+                {stampCategory === 'world' && (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-surface-400" aria-hidden="true" />
+                      <input
+                        type="text"
+                        value={stampSearch}
+                        onChange={event => setStampSearch(event.target.value)}
+                        placeholder="Search 120 stamps..."
+                        aria-label="Search world stamps"
+                        className={cn(controlClass, 'w-full pl-7 pr-7')}
+                      />
+                      {stampSearch && (
+                        <button
+                          type="button"
+                          aria-label="Clear stamp search"
+                          onClick={() => setStampSearch('')}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-surface-400 hover:bg-surface-850 hover:text-surface-100"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1" role="group" aria-label="World stamp packs">
+                      {[{ id: 'all', shortLabel: 'All', label: 'All packs' }, ...worldStampCategories].map(pack => {
+                        const active = worldPack === pack.id
+                        return (
+                          <button
+                            key={pack.id}
+                            type="button"
+                            title={pack.label}
+                            aria-pressed={active}
+                            onClick={() => setWorldPack(pack.id)}
                             className={cn(
                               controlClass,
-                              'min-w-0 !bg-[#efe3c8] !text-[#392e1d] p-1.5',
-                              stampId === asset.id && '!border-[hsl(var(--brand-green))] ring-1 ring-[hsl(var(--brand-green))]'
+                              'px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                              active && '!border-[hsl(var(--brand-green))] bg-[hsl(var(--brand-green-bg))] !text-[hsl(var(--brand-green))]'
                             )}
-                            onClick={() => setStampId(asset.id)}>
-                            <img
-                              src={asset.url}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              className={cn('mb-1 w-full object-contain', stampCategory === 'world' ? 'h-12' : 'h-11')}
-                            />
-                            <span className="block truncate text-left text-[10px]">{asset.label}</span>
+                          >
+                            {pack.shortLabel}
                           </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="rounded-md border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-2.5 text-center text-[11px] text-surface-400">
-                        No stamps match "{stampSearch}".
-                      </p>
-                    )}
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+                {visibleStamps.length > 0 ? (
+                  <div className={cn(
+                    'grid grid-cols-2 gap-1.5',
+                    stampCategory === 'world' && 'max-h-[340px] overflow-y-auto pr-0.5'
+                  )}>
+                    {visibleStamps.map(asset => {
+                      const active = isScattering ? scatterIds.includes(asset.id) : stampId === asset.id
+                      return (
+                        <button
+                          key={asset.id}
+                          type="button"
+                          aria-pressed={active}
+                          className={cn(
+                            controlClass,
+                            'relative min-w-0 !bg-[#efe3c8] !text-[#392e1d] p-1.5',
+                            active && '!border-[hsl(var(--brand-green))] ring-1 ring-[hsl(var(--brand-green))]',
+                            isScattering && scatterIds.length > 0 && !active && 'opacity-55 hover:opacity-100'
+                          )}
+                          onClick={() => {
+                            if (isScattering) onToggleScatterId(asset.id)
+                            else setStampId(asset.id)
+                          }}
+                        >
+                          {isScattering && active && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[hsl(var(--brand-green))] text-[hsl(var(--brand-green-fg))] shadow-sm"
+                            >
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            </span>
+                          )}
+                          <img
+                            src={asset.url}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className={cn('mb-1 w-full object-contain', stampCategory === 'world' ? 'h-12' : 'h-11')}
+                          />
+                          <span className="block truncate text-left text-[10px]">{asset.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <p className="rounded-md border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] p-2.5 text-center text-[11px] text-surface-400">
+                    No stamps match "{stampSearch}".
+                  </p>
+                )}
+                {!isScattering && (
+                  <>
                     <StampScaleControl
                       scale={stampScale}
                       onChange={setStampScale}
@@ -1287,9 +1538,17 @@ export default function MapInspector(props: MapInspectorProps) {
                         Tip: Use In front / Behind to layer weather over castles or reefs &amp; whirlpools under ships.
                       </p>
                     )}
-                    <p className="text-[11px] text-surface-400">Shortcuts: , / . rotate · F flip · [ / ] scale</p>
-                    <p className="text-[11px] text-surface-400">{stampId ? 'Click the map to place copies. Press Esc to stop.' : 'Choose a stamp to place on the map.'}</p>
                   </>
+                )}
+                <p className="text-[11px] text-surface-400">
+                  {isScattering
+                    ? 'Shortcuts: [ / ] brush size · Ctrl+Z undo · Esc stop'
+                    : 'Shortcuts: , / . rotate · F flip · [ / ] scale'}
+                </p>
+                {!isScattering && (
+                  <p className="text-[11px] text-surface-400">
+                    {stampId ? 'Click the map to place copies. Press Esc to stop.' : 'Choose a stamp to place on the map.'}
+                  </p>
                 )}
                 <div className="flex flex-wrap gap-x-2 gap-y-1 border-t border-[hsl(var(--studio-edge))] pt-2 text-[11px] text-surface-400">
                   <a className="underline" href={stampCredits.licenses} download="LICENSES.md">CC0 credits</a>

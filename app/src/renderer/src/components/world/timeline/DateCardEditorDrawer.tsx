@@ -19,6 +19,7 @@ import {
   type VerseVignetteId,
 } from '../../../../../shared/verseTimeline'
 import { useWorkspaceStore } from '../../../stores/workspaceStore'
+import { useToastStore } from '../../../stores/toastStore'
 import type { VerseTimelineEvent } from '../../../types'
 import { cn } from '../../../utils'
 import { Button, Input, Select, Textarea } from '../../ui/primitives'
@@ -43,12 +44,19 @@ interface DateCardEditorDrawerProps {
   isSaving: boolean
   onClose: () => void
   onSave: (eventId: string, draft: DateCardEditorDraft) => Promise<void>
+  onDraftChange?: (eventId: string, draft: DateCardEditorDraft) => void
   onCreateBranch: (event: VerseTimelineEvent) => Promise<void>
   onRequestDelete: (event: VerseTimelineEvent) => void
   onOpenLinkedEntity: (entity: VerseLinkedEntity) => void
 }
 
+const MAX_CUSTOM_VIGNETTE_FILE_BYTES = 5 * 1024 * 1024 // 5 MB source image cap
+const CUSTOM_VIGNETTE_SIZE = 192 // Compact square thumbnail (192x192)
+
 async function resizeCustomVignetteImage(file: File): Promise<string> {
+  if (file.size > MAX_CUSTOM_VIGNETTE_FILE_BYTES) {
+    throw new Error('Please choose an image smaller than 5 MB.')
+  }
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result || ''))
@@ -63,17 +71,18 @@ async function resizeCustomVignetteImage(file: File): Promise<string> {
     el.src = dataUrl
   })
 
-  const maxDim = 256
-  const scale = Math.min(1, maxDim / Math.max(img.width, img.height))
-  const w = Math.max(1, Math.round(img.width * scale))
-  const h = Math.max(1, Math.round(img.height * scale))
+  // Center-crop to a clean square so wide/tall uploads always fit the card frame neatly
+  const side = Math.min(img.width, img.height)
+  const sx = Math.max(0, Math.floor((img.width - side) / 2))
+  const sy = Math.max(0, Math.floor((img.height - side) / 2))
+  const outSize = Math.min(CUSTOM_VIGNETTE_SIZE, side)
   const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
+  canvas.width = outSize
+  canvas.height = outSize
   const ctx = canvas.getContext('2d')
   if (!ctx) return dataUrl
-  ctx.drawImage(img, 0, 0, w, h)
-  return canvas.toDataURL('image/png')
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize)
+  return canvas.toDataURL('image/webp', 0.86)
 }
 
 export default function DateCardEditorDrawer({
@@ -83,6 +92,7 @@ export default function DateCardEditorDrawer({
   isSaving,
   onClose,
   onSave,
+  onDraftChange,
   onCreateBranch,
   onRequestDelete,
   onOpenLinkedEntity,
@@ -94,6 +104,13 @@ export default function DateCardEditorDrawer({
   const [connectTargetId, setConnectTargetId] = useState('')
   const [linkChoice, setLinkChoice] = useState('')
   const [uploadingImage, setUploadingImage] = useState(false)
+  const onDraftChangeRef = useRef(onDraftChange)
+  onDraftChangeRef.current = onDraftChange
+
+  useEffect(() => {
+    if (!event || !draft) return
+    onDraftChangeRef.current?.(event.id, draft)
+  }, [event?.id, draft])
 
   useEffect(() => {
     if (!event || !initialMeta) {
@@ -154,6 +171,11 @@ export default function DateCardEditorDrawer({
     try {
       const encoded = await resizeCustomVignetteImage(file)
       updateMeta({ customImage: encoded })
+    } catch (err) {
+      useToastStore.getState().addToast(
+        err instanceof Error ? err.message : 'Could not load image.',
+        'error'
+      )
     } finally {
       setUploadingImage(false)
     }
@@ -300,7 +322,7 @@ export default function DateCardEditorDrawer({
 
         {/* Vignette Illustration Picker */}
         <div>
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-1 flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-surface-300">Card Artwork</span>
             <div className="flex items-center gap-1.5">
               <input
@@ -332,6 +354,9 @@ export default function DateCardEditorDrawer({
               )}
             </div>
           </div>
+          <p className="mb-2.5 text-[11px] leading-snug text-surface-400">
+            Best fit: 1:1 square PNG or WebP with a transparent background (JPG also supported; 192×192 px+, max 5 MB, auto center-cropped).
+          </p>
 
           {draft.meta.customImage && (
             <div className="mb-2.5 flex items-center gap-3 rounded-lg border border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-desk)/0.45)] p-2">
