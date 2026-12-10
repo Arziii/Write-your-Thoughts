@@ -1,5 +1,9 @@
 # Fantasy map editor
 
+## Hardware and practical map size
+
+See [system requirements and map performance](../SYSTEM_REQUIREMENTS.md) for suggested hardware and steps for slower laptops. Current Smart Terrain Blending performs pixel work in the renderer's CPU Canvas 2D compositor; a dedicated GPU is not required by the app and does not remove that bottleneck. The 40 MB image / 50 MB JSON caps are data limits, not performance targets. Minimum hardware, smooth layer counts and multi-device FPS have not been certified.
+
 ## Entry point and persistence
 
 **Save feedback (PA-014):** The top bar reports **Saving locally…** from the moment an edit is staged through its debounced/queued disk write, and **Saved locally** only after the latest pending work completes. Queue failures show an error with Retry and retain the newest payload; serialization/browser-storage failures retain the staged layers too. Explicit flush drains edits staged during a prior write, and **Back to Maps** waits for a successful flush before leaving the focused editor. Existing window-close flush registration remains in place. The `.json` format, atomic main-process writer and map IDs are unchanged.

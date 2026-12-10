@@ -22,6 +22,7 @@ This document tracks open limitations and recently resolved issues. Verification
 - Kokoro preview and chapter WAV export process different passage boundaries, and installed system voices vary by OS.
 
 ### MAP-01 Large maps and raster imports
+- Minimum CPU/RAM/GPU configurations and smooth-editing scale have not been qualified across laptop classes. Map terrain blending performs CPU work; a dedicated GPU alone does not guarantee responsiveness. See [system requirements and map guidance](SYSTEM_REQUIREMENTS.md) for provisional suggestions and lighter workflows.
 - In-memory map undo history is capped at 40 steps, and painted map JSON files are capped at 50 MB per map (`<userData>/map-data/<mapId>.json`).
 - Terrain-aware road classification reads authored vector/painted layers and stamps; for imported raster images, choose a manual road texture. See [Map Editor](modules/MAP_EDITOR.md) and [map asset credits](../assets/maps/LICENSES.md).
 

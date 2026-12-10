@@ -438,7 +438,20 @@ flowchart LR
 > - To verify the download integrity before running, compare the installer's SHA-256 hash against the GitHub Release notes or [Release Qualification](docs/RELEASE_QUALIFICATION.md).
 > - If you trust the verified download, click **More info** → **Run anyway** to install, or build and launch directly from source below.
 
-### Prerequisites
+### System requirements and map performance
+
+The Windows installer targets **Windows 10 / 11 (x64)**. CPU/RAM/GPU minimums have not yet been benchmark-certified; these are suggested starting points:
+
+| Workload | Suggested hardware |
+| --- | --- |
+| Writing, lore and small projects/maps | Recent 64-bit CPU, **8 GB RAM**; SSD preferred |
+| Regular painted-map editing | Modern four-core CPU with good single-core performance, **16 GB RAM**, SSD |
+
+**Complex maps can be demanding**, especially with overlapping terrain blending, relief, long paths or high-resolution imports. A dedicated GPU is not an app requirement, and a faster GPU alone will not eliminate CPU-heavy map work. Try Sample World on your laptop first; no configuration is promised to run every map smoothly.
+
+See [detailed requirements, lower-powered laptop tips and current limits](docs/SYSTEM_REQUIREMENTS.md).
+
+### Source build prerequisites
 
 - **Node.js `22.12+`** (required by Electron 45) and **npm**
 - Git

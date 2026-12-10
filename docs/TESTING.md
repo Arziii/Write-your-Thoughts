@@ -14,6 +14,11 @@ npm run build       # electron-vite build
 node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
 
+## 2026-12-10 — Hardware guidance documentation
+
+- Cross-checked requirements against the Windows release scope, current SVG/CPU Canvas 2D map implementation and map file limits. CPU/RAM suggestions are explicitly provisional, not tested hardware minimums or an FPS guarantee.
+- This documentation update adds no hardware benchmark evidence. Laptop classes, GPU/driver coverage, cold-open/export timing and extended memory tests remain unqualified; follow [System requirements](SYSTEM_REQUIREMENTS.md) when reporting results.
+
 ## 2026-12-09 — First-Session Workflow, Accessible Story Web & Windows 1.0.0 Qualification (`PA-001` / `PA-006` / `PA-007`)
 
 - Expanded [workspace-backups.test.mjs](../app/tests/workspace-backups.test.mjs) to **8 tests** (`88` total across `5` suites in `npm test`), adding regression checks for:

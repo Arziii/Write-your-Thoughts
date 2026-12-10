@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Hardware guidance (2026-12-10):** Added suggested writing/map configurations, explicit limits on unverified minimums, and practical Map Studio guidance for slower laptops. Clarified that a dedicated GPU does not eliminate current CPU terrain work.
 - **Keyboard-accessible Story Web directory (`PA-006`, 2026-12-09):** Added `#story-web-toggle-list` and a synchronized `#story-web-accessible-panel` drawer in `RelationshipGraphView.tsx` with `aria-live="polite"` selection announcements, `ArrowUp`/`ArrowDown`/`Home`/`End` traversal, `prefers-reduced-motion`-aware camera centering, clickable neighbor navigation, and keyboard **Open**, **Add Relationship**, and inline **Edit** controls.
 - **Windows `1.0.0` qualification harness (`PA-007`, 2026-12-09):** Added `app/scripts/qualify-windows-beta.mjs` and [Release Qualification](RELEASE_QUALIFICATION.md) covering a 60-chapter (`103,680`-word) / 300-lore / 3-map fixture, crash-recovery draft detection, corrupt `.wyt` rollback, cross-profile restore parity, secret scrubbing, and DOCX/Markdown/Print-HTML exports, plus live packaged `Write Your Thoughts.exe` (`1.0.0`) CDP E2E and NSIS installer build verification (`PA-001`).
 
