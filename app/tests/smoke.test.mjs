@@ -11,6 +11,7 @@ import './voice-capability.test.mjs'
 import './import-safety.test.mjs'
 import './tutorial-title.test.mjs'
 import './workspace-backups.test.mjs'
+import './map-hybrid-renderer.test.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const appDir = resolve(__dirname, '..')
@@ -672,7 +673,7 @@ describe('BETA Smoke Suite', () => {
     // Initial seed places most recent in Currently Writing and remainder in Library
     let state = shelfTypesMod.createInitialShelfState([b1, b2, b3])
     assert.equal(state.theme, 'global')
-    assert.equal(state.viewMode, 'covers')
+    assert.equal(state.viewMode, 'spines')
     assert.deepEqual(state.shelves[0].bookIds, ['b3'])
     assert.deepEqual(state.shelves[1].bookIds, ['b2', 'b1'])
 

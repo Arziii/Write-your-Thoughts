@@ -7,8 +7,41 @@ import { atlasHeight, atlasWidth } from './atlasPaths'
 const blankSize = { width: atlasWidth, height: atlasHeight }
 const homeView = { x: 0, y: 0, zoom: 1 }
 export type MapPoint = { x: number; y: number }
+export type MapViewState = { x: number; y: number; zoom: number }
 export type MapViewportBounds = { minX: number; minY: number; maxX: number; maxY: number } | null
 export type MapZoomTier = 'low' | 'high'
+
+export function computeZoomAtView(
+  previous: MapViewState,
+  factor: number,
+  fit: number,
+  cursorOffsetX = 0,
+  cursorOffsetY = 0
+): MapViewState {
+  const safeFit = Math.max(1e-6, fit)
+  const zoom = Math.min(Math.max(48, 4 / safeFit), Math.max(0.5, previous.zoom * factor))
+  const ratio = zoom / previous.zoom
+  return {
+    zoom,
+    x: cursorOffsetX + (previous.x - cursorOffsetX) * ratio,
+    y: cursorOffsetY + (previous.y - cursorOffsetY) * ratio,
+  }
+}
+
+export function clientToMapPoint(
+  clientX: number,
+  clientY: number,
+  bounds: { left: number; top: number },
+  left: number,
+  top: number,
+  width: number,
+  height: number
+): MapPoint {
+  return {
+    x: (clientX - bounds.left - left) / Math.max(1e-6, width),
+    y: (clientY - bounds.top - top) / Math.max(1e-6, height),
+  }
+}
 type MapBrush = {
   diameter: number
   start: (point: MapPoint) => void
@@ -121,6 +154,7 @@ export default function MapCanvas({
   onCanvasContextMenu,
 }: MapCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{
     id: number
     x: number
@@ -133,13 +167,19 @@ export default function MapCanvas({
     isVertexHandle?: boolean
   } | null>(null)
   const painting = useRef<number | null>(null)
+  const brushRef = useRef(brush)
+  brushRef.current = brush
   const cursorSetterRef = useRef<((point: MapPoint | null) => void) | null>(null)
   const pendingCursorRef = useRef<MapPoint | null>(null)
   const cursorFrameRef = useRef<number | null>(null)
+  const viewFrameRef = useRef<number | null>(null)
+  const viewRef = useRef<MapViewState>(homeView)
   const [view, setView] = useState(homeView)
   const [settledZoom, setSettledZoom] = useState(1)
   const [zoomTier, setZoomTier] = useState<MapZoomTier>('low')
   const [isTransforming, setIsTransforming] = useState(false)
+  const isTransformingRef = useRef(false)
+  const hasInteractedViewRef = useRef(false)
   const [viewportSize, setViewportSize] = useState({ width: 1, height: 1 })
   const [imageSize, setImageSize] = useState(blankSize)
   const [invalidImage, setInvalidImage] = useState(false)
@@ -165,6 +205,25 @@ export default function MapCanvas({
   const gpuScale = view.zoom / Math.max(0.01, effectiveSettledZoom)
   const aspectRatio = imageSize.width / imageSize.height
 
+  const liveMetricsRef = useRef({
+    fit,
+    baseWidth,
+    baseHeight,
+    viewportWidth: viewportSize.width,
+    viewportHeight: viewportSize.height,
+    effectiveSettledZoom,
+    maxNativeZoom,
+  })
+  liveMetricsRef.current = {
+    fit,
+    baseWidth,
+    baseHeight,
+    viewportWidth: viewportSize.width,
+    viewportHeight: viewportSize.height,
+    effectiveSettledZoom,
+    maxNativeZoom,
+  }
+
   const scheduleCursor = (nextPoint: MapPoint | null) => {
     pendingCursorRef.current = nextPoint
     if (cursorFrameRef.current !== null) return
@@ -174,32 +233,84 @@ export default function MapCanvas({
     })
   }
 
-  useEffect(() => () => {
-    if (cursorFrameRef.current !== null) cancelAnimationFrame(cursorFrameRef.current)
-    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
-  }, [])
-
-  // Keep pan/zoom pure GPU transform while interacting, then settle backing layout size & LOD tier after gesture stops.
-  useEffect(() => {
-    setIsTransforming(true)
+  const scheduleSettle = () => {
+    if (!isTransformingRef.current) {
+      isTransformingRef.current = true
+      setIsTransforming(true)
+    }
     if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
     settleTimerRef.current = window.setTimeout(() => {
       settleTimerRef.current = null
+      isTransformingRef.current = false
       setIsTransforming(false)
-      const target = Math.min(view.zoom, maxNativeZoom)
+      const currentZoom = viewRef.current.zoom
+      const target = Math.min(currentZoom, liveMetricsRef.current.maxNativeZoom)
       setSettledZoom(current => (Math.abs(target - current) / Math.max(0.01, current) > 0.12 ? target : current))
       setZoomTier(current => {
-        if (current === 'low' && view.zoom >= 1.85) return 'high'
-        if (current === 'high' && view.zoom <= 1.55) return 'low'
+        if (current === 'low' && currentZoom >= 1.85) return 'high'
+        if (current === 'high' && currentZoom <= 1.55) return 'low'
         return current
       })
     }, 180)
-  }, [view.zoom, view.x, view.y, maxNativeZoom])
+  }
 
-  useEffect(() => {
+  const commitView = (nextView: MapViewState) => {
+    viewRef.current = nextView
+    hasInteractedViewRef.current = true
+    if (surfaceRef.current) {
+      const m = liveMetricsRef.current
+      const w = m.baseWidth * nextView.zoom
+      const h = m.baseHeight * nextView.zoom
+      const l = (m.viewportWidth - w) / 2 + nextView.x
+      const t = (m.viewportHeight - h) / 2 + nextView.y
+      const s = nextView.zoom / Math.max(0.01, m.effectiveSettledZoom)
+      surfaceRef.current.style.transform = `translate3d(${l}px, ${t}px, 0) scale(${s})`
+    }
+    scheduleSettle()
+    if (viewFrameRef.current !== null) return
+    viewFrameRef.current = requestAnimationFrame(() => {
+      viewFrameRef.current = null
+      setView(viewRef.current)
+    })
+  }
+
+  const resetToHomeView = () => {
+    if (viewFrameRef.current !== null) {
+      cancelAnimationFrame(viewFrameRef.current)
+      viewFrameRef.current = null
+    }
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current)
+      settleTimerRef.current = null
+    }
+    isTransformingRef.current = false
+    hasInteractedViewRef.current = false
+    viewRef.current = homeView
+    setIsTransforming(false)
     setView(homeView)
     setSettledZoom(1)
     setZoomTier('low')
+  }
+
+  useEffect(() => () => {
+    if (cursorFrameRef.current !== null) cancelAnimationFrame(cursorFrameRef.current)
+    if (viewFrameRef.current !== null) cancelAnimationFrame(viewFrameRef.current)
+    if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current)
+    drag.current = null
+    if (painting.current !== null) {
+      painting.current = null
+      brushRef.current?.cancel()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!brush && painting.current !== null) {
+      painting.current = null
+    }
+  }, [brush])
+
+  useEffect(() => {
+    resetToHomeView()
   }, [fitTrigger])
 
   useEffect(() => {
@@ -210,7 +321,7 @@ export default function MapCanvas({
     return () => observer.disconnect()
   }, [])
 
-  // Spacebar temporary pan (Figma/Photoshop style)
+  // Spacebar temporary pan (Figma/Photoshop style) and blur cancellation
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.code !== 'Space' || event.repeat) return
@@ -222,23 +333,27 @@ export default function MapCanvas({
     const onKeyUp = (event: globalThis.KeyboardEvent) => {
       if (event.code === 'Space') setSpacePanning(false)
     }
-    const reset = () => setSpacePanning(false)
+    const resetOnBlur = () => {
+      setSpacePanning(false)
+      drag.current = null
+      if (painting.current !== null) {
+        painting.current = null
+        brushRef.current?.cancel()
+      }
+      scheduleCursor(null)
+    }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', reset)
+    window.addEventListener('blur', resetOnBlur)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', reset)
+      window.removeEventListener('blur', resetOnBlur)
     }
   }, [])
 
   function zoomAt(factor: number, x = 0, y = 0) {
-    setView(previous => {
-      const zoom = Math.min(Math.max(48, 4 / fit), Math.max(0.5, previous.zoom * factor))
-      const ratio = zoom / previous.zoom
-      return { zoom, x: x + (previous.x - x) * ratio, y: y + (previous.y - y) * ratio }
-    })
+    commitView(computeZoomAtView(viewRef.current, factor, liveMetricsRef.current.fit, x, y))
   }
 
   useEffect(() => {
@@ -249,16 +364,30 @@ export default function MapCanvas({
       if (painting.current !== null) return
       const rect = element!.getBoundingClientRect()
       const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY
-      zoomAt(Math.exp(-Math.max(-100, Math.min(100, delta)) * 0.0025),
-        event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2)
+      const factor = Math.exp(-Math.max(-100, Math.min(100, delta)) * 0.0025)
+      commitView(
+        computeZoomAtView(
+          viewRef.current,
+          factor,
+          liveMetricsRef.current.fit,
+          event.clientX - rect.left - rect.width / 2,
+          event.clientY - rect.top - rect.height / 2
+        )
+      )
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => element.removeEventListener('wheel', onWheel)
-  }, [fit])
+  }, [])
 
   function mapPoint(event: PointerEvent<HTMLDivElement>) {
     const bounds = event.currentTarget.getBoundingClientRect()
-    return { x: (event.clientX - bounds.left - left) / width, y: (event.clientY - bounds.top - top) / height }
+    const m = liveMetricsRef.current
+    const v = viewRef.current
+    const w = m.baseWidth * v.zoom
+    const h = m.baseHeight * v.zoom
+    const l = (m.viewportWidth - w) / 2 + v.x
+    const t = (m.viewportHeight - h) / 2 + v.y
+    return clientToMapPoint(event.clientX, event.clientY, bounds, l, t, w, h)
   }
 
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -281,14 +410,14 @@ export default function MapCanvas({
         targetFeatureId,
         isVertexHandle,
       }
-      event.currentTarget.setPointerCapture(event.pointerId)
+      try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
       return
     }
     if (event.button === 0 && brush) {
       const point = mapPoint(event)
       if (point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return
       painting.current = event.pointerId
-      event.currentTarget.setPointerCapture(event.pointerId)
+      try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
       brush.start(point)
       return
     }
@@ -299,7 +428,7 @@ export default function MapCanvas({
       return
     }
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, moved: false, button: event.button }
-    event.currentTarget.setPointerCapture(event.pointerId)
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch {}
   }
 
   const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -320,7 +449,10 @@ export default function MapCanvas({
     const dy = event.clientY - start.y
     start.x = event.clientX
     start.y = event.clientY
-    setView(current => ({ ...current, x: current.x + dx, y: current.y + dy }))
+    if (dx !== 0 || dy !== 0) {
+      const prev = viewRef.current
+      commitView({ ...prev, x: prev.x + dx, y: prev.y + dy })
+    }
   }
 
   const handleKey = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -328,10 +460,11 @@ export default function MapCanvas({
     const pan = { ArrowLeft: [48, 0], ArrowRight: [-48, 0], ArrowUp: [0, 48], ArrowDown: [0, -48] }
     if (event.key in pan) {
       const [dx, dy] = pan[event.key as keyof typeof pan]
-      setView(current => ({ ...current, x: current.x + dx, y: current.y + dy }))
+      const prev = viewRef.current
+      commitView({ ...prev, x: prev.x + dx, y: prev.y + dy })
     } else if (event.key === '+' || event.key === '=') zoomAt(1.25)
     else if (event.key === '-') zoomAt(0.8)
-    else if (event.key === '0') setView(homeView)
+    else if (event.key === '0') resetToHomeView()
     else return
     event.preventDefault()
   }
@@ -402,6 +535,7 @@ export default function MapCanvas({
       className={`studio-desk relative min-h-0 flex-1 touch-none select-none overflow-hidden !p-0 focus-visible:outline-[hsl(var(--brand-green))] ${spacePanning ? 'cursor-grab active:cursor-grabbing' : placing || brush ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
     >
       <div
+        ref={surfaceRef}
         className="pointer-events-none absolute left-0 top-0 border border-[hsl(var(--studio-edge))] bg-surface-950 shadow-xl ring-1 ring-black/15 dark:ring-white/10"
         style={{
           width: layoutWidth,
@@ -471,13 +605,13 @@ export default function MapCanvas({
           type="button"
           className="min-w-[3.2rem] rounded px-1.5 py-1 text-center text-xs font-medium tabular-nums text-surface-200 hover:bg-surface-850"
           title="Fit map to screen (0)"
-          onClick={() => setView(homeView)}
+          onClick={resetToHomeView}
         >
           {zoomPercent}%
         </button>
         <button type="button" className="rounded p-1.5 text-surface-300 hover:bg-surface-850 hover:text-surface-100" title="Zoom in (+)" aria-label="Zoom in" onClick={() => zoomAt(1.25)}><Plus className="h-3.5 w-3.5" /></button>
         <div className="mx-0.5 h-4 w-px bg-[hsl(var(--studio-edge))]" />
-        <button type="button" className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-surface-200 hover:bg-surface-850" title="Fit map (0)" onClick={() => setView(homeView)}>
+        <button type="button" className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-surface-200 hover:bg-surface-850" title="Fit map (0)" onClick={resetToHomeView}>
           <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" /> Fit
         </button>
       </div>

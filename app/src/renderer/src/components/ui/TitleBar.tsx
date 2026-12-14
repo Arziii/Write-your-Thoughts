@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { Minus, Square, X, PanelLeft, Search, Wifi, WifiOff, HelpCircle } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
+import { useUserStore } from '../../stores/userStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { cn } from '../../utils'
 import LogoImage from '../../assets/Logo.ico'
@@ -18,11 +19,14 @@ function subscribeToNetwork(onChange: () => void) {
 const getNetworkStatus = () => navigator.onLine
 
 export default function TitleBar({ onSearch, onTutorial, tutorialPaused = false }: { onSearch?: () => void; onTutorial?: () => void; tutorialPaused?: boolean }) {
+  const userId = useUserStore(state => state.user?.id)
+  const isGuest = useUserStore(state => state.isGuest)
   const { currentBook, activeChapter, panelState, toggleSidebar } = useWorkspaceStore()
   const location = useLocation()
   const isEditorRoute = location.pathname.startsWith('/book')
   const isOnline = useSyncExternalStore(subscribeToNetwork, getNetworkStatus)
   const NetworkIcon = isOnline ? Wifi : WifiOff
+  const showNetworkStatus = Boolean(userId && !isGuest)
 
   const title = isEditorRoute
     ? (activeChapter
@@ -73,17 +77,19 @@ export default function TitleBar({ onSearch, onTutorial, tutorialPaused = false 
           className="titlebar-no-drag flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-surface-300 hover:bg-surface-800 hover:text-surface-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500">
           <HelpCircle aria-hidden="true" className="h-3.5 w-3.5" /><span className="hidden xl:inline">{tutorialPaused ? 'Resume guide' : 'Tutorial'}</span>
         </button>}
-        <span
-          role="status"
-          title={isOnline ? 'Network connection detected' : 'Edits save locally and sync when you reconnect. Local AI works while its server is running.'}
-          className={cn(
-            'titlebar-no-drag mx-2 flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium',
-            isOnline ? 'border-surface-700 text-surface-300' : 'border-warning-500/30 bg-warning-500/10 text-warning-400'
-          )}
-        >
-          <NetworkIcon className={cn('h-3.5 w-3.5', isOnline && 'text-success-500')} aria-hidden="true" />
-          {isOnline ? 'Online' : 'Offline'}
-        </span>
+        {showNetworkStatus && (
+          <span
+            role="status"
+            title={isOnline ? 'Network connection detected' : 'Edits save locally and sync when you reconnect. Local AI works while its server is running.'}
+            className={cn(
+              'titlebar-no-drag mx-2 flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium',
+              isOnline ? 'border-surface-700 text-surface-300' : 'border-warning-500/30 bg-warning-500/10 text-warning-400'
+            )}
+          >
+            <NetworkIcon className={cn('h-3.5 w-3.5', isOnline && 'text-success-500')} aria-hidden="true" />
+            {isOnline ? 'Online' : 'Offline'}
+          </span>
+        )}
 
         <CloudSyncStatus online={isOnline} />
 

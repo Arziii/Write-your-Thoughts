@@ -9,15 +9,30 @@ Run from `app/`:
 ```bash
 npm run lint        # ESLint (--max-warnings 0)
 npm run typecheck   # tsc --noEmit && tsc -p tsconfig.node.json --noEmit
-npm test            # node --test tests/smoke.test.mjs (93 tests across 6 suites)
+npm test            # node --test tests/smoke.test.mjs (99 tests across 9 suites)
 npm run build       # electron-vite build
+node scripts/benchmark-map-studio.mjs --verify-gpu  # Map Studio frame/latency/GPU parity check
 node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
+
+## 2026-12-14 — Map Studio Hybrid CPU + Worker + WebGL2 Renderer
+
+- Added [map-hybrid-renderer.test.mjs](../app/tests/map-hybrid-renderer.test.mjs) to the standard suite (**6 tests**: deterministic `small`/`typical`/`dense` fixtures with `15`/`72`/`221` layers, cursor-anchored `computeZoomAtView`/`clientToMapPoint` math, `terrainPrepClient` request coalescing/`AbortSignal`/ref-counted teardown & sync fallback, and `HybridTerrainEngine` dirty-rect blitting, GPU fault/context-loss CPU fallback, context recovery, and resource disposal).
+- Ran `node app/scripts/benchmark-map-studio.mjs --port 19238 --verify-gpu --compare ...` against the built Electron app on Windows 11 (`win32 10.0.26300 x64`, `AMD Ryzen 9 7945HX`, `15.2 GB` RAM, hardware `NVIDIA GeForce RTX 4060 Laptop GPU` Direct3D11/ANGLE, `240 Hz` display, zero driver-blocklist overrides):
+  - **Typical (72 features):** cold open `2,427.91 ms → 1,555.13 ms`; first-input paint latency `1,233.38 ms → 35.27 ms` (`35×` faster); paint frame avg/p95 `9.82 / 29.1 ms → 4.21 / 4.3 ms` (`0` frames `> 33 ms`).
+  - **Dense (221 features):** cold open `5,433.70 ms → 1,924.99 ms`; first-input paint latency `2,620.56 ms → 83.66 ms` (`31.3×` faster); paint frame avg/p95/max `16.62 / 41.7 / 91.7 ms → 4.69 / 8.4 / 16.6 ms` (`13 → 0` frames `> 33 ms`); undo `2,976.75 ms → 97.94 ms`; redo `3,146.03 ms → 935.05 ms`; pan p95/max `12.5 / 300.0 ms → 4.3 / 162.5 ms`; full-res `3840×1920` PNG export `4,663.10 ms → 1,238.44 ms` (`12,398,868` bytes); sustained editing JS heap `168.8 MB → 82.4 MB` (`82.4 → 82.4 MB` before/after); `0` exceptions, `0` console errors.
+  - **GPU-vs-CPU parity & recovery (`1,079,561` non-empty pixels compared on `dense`):** `meanAbsChannelDiff = 0.222/255`, `p99 = 2/255`, `99.86%` within `±6/255`; simulated `WEBGL_lose_context` fell back cleanly to `'cpu'` (`webglcontextlost`) and recovered to `'webgl2'` (`contextLostCount: 1`).
+  - **Untested coverage:** Integrated GPUs (Intel/AMD/Apple Silicon), low-VRAM devices, software-renderer live throughput, and non-Windows platforms remain untested live.
 
 ## 2026-12-10 — Hardware guidance documentation
 
 - Cross-checked requirements against the Windows release scope, current SVG/CPU Canvas 2D map implementation and map file limits. CPU/RAM suggestions are explicitly provisional, not tested hardware minimums or an FPS guarantee.
 - This documentation update adds no hardware benchmark evidence. Laptop classes, GPU/driver coverage, cold-open/export timing and extended memory tests remain unqualified; follow [System requirements](SYSTEM_REQUIREMENTS.md) when reporting results.
+
+## 2026-12-10 — Default bookshelf display
+
+- Changed initial, missing and invalid bookshelf display preferences to **Spines**, preserving saved Covers/Spines choices. Updated the existing shelf-state smoke assertion; no storage key, format, database or IPC changes.
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**93 passed, 6 suites, 0 failed/skipped**) and `npm.cmd run build` exited **0**. Existing build warnings remain. No new GUI walkthrough or installer packaging was performed.
 
 ## 2026-12-09 — Chapter title wrapping and in-app tutorial
 

@@ -353,24 +353,188 @@ function getInlinedDataUrl(src: string): Promise<string | null> {
   return task
 }
 
-/**
- * Flatten the live base terrain SVG (ocean, rough coastlines, terrain blend canvas, coastal relief)
- * into a single static raster PNG blob URL at the requested LOD resolution so pan/zoom/stamping run
- * with zero live SVG filters or foreignObject overhead.
- */
-export async function rasterizeBaseSvgToBlobUrl(
-  svgEl: SVGSVGElement,
-  outW: number,
-  outH: number
-): Promise<string | null> {
-  if (typeof document === 'undefined') return null
-  const clone = svgEl.cloneNode(true) as SVGSVGElement
+async function prepareSvgClone(clone: SVGSVGElement, outW: number, outH: number): Promise<void> {
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
   clone.setAttribute('width', String(outW))
   clone.setAttribute('height', String(outH))
+  if (!clone.getAttribute('viewBox')) {
+    clone.setAttribute('viewBox', `0 0 ${outW} ${outH}`)
+  }
+  const svgImages = Array.from(clone.querySelectorAll('image'))
+  await Promise.all(
+    svgImages.map(async (node) => {
+      const href = node.getAttribute('href') || node.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
+      if (!href || href.startsWith('data:')) return
+      const dataUrl = await getInlinedDataUrl(href)
+      if (dataUrl) node.setAttribute('href', dataUrl)
+    })
+  )
+}
 
-  // Replace live <foreignObject><canvas /></foreignObject> with a scaled inline PNG <image>
+async function rasterizePreparedSvg(clone: SVGSVGElement): Promise<HTMLImageElement | null> {
+  const xml = new XMLSerializer().serializeToString(clone)
+  const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' })
+  const svgUrl = URL.createObjectURL(svgBlob)
+  try {
+    return await new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => resolve(null)
+      img.src = svgUrl
+    })
+  } finally {
+    URL.revokeObjectURL(svgUrl)
+  }
+}
+
+/**
+ * Composite the base terrain SVG onto an offscreen canvas at `(outW, outH)` without blocking on
+ * synchronous `3840x1920` `canvas.toDataURL('image/png')` PNG encoding/decoding when a live
+ * `<canvas data-terrain-blend>` layer is present.
+ */
+export async function compositeBaseSvgToCanvas(
+  svgEl: SVGSVGElement,
+  outW: number,
+  outH: number
+): Promise<HTMLCanvasElement | null> {
+  if (typeof document === 'undefined') return null
+  const liveCanvas = svgEl.querySelector<HTMLCanvasElement>('canvas[data-terrain-blend]')
+  const landGroup = svgEl.querySelector<SVGGElement>('[data-land-group]')
+  const defsEl = svgEl.querySelector('defs')
+
+  if (liveCanvas && landGroup && liveCanvas.width > 0 && liveCanvas.height > 0 && defsEl) {
+    const outCanvas = document.createElement('canvas')
+    outCanvas.width = outW
+    outCanvas.height = outH
+    const outCtx = outCanvas.getContext('2d')
+    if (!outCtx) return null
+
+    const preparedDefs = defsEl.cloneNode(true) as SVGDefsElement
+    const defsImages = Array.from(preparedDefs.querySelectorAll('image'))
+    await Promise.all(
+      defsImages.map(async (node) => {
+        const href = node.getAttribute('href') || node.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
+        if (!href || href.startsWith('data:')) return
+        const dataUrl = await getInlinedDataUrl(href)
+        if (dataUrl) node.setAttribute('href', dataUrl)
+      })
+    )
+
+    const landMask = landGroup.getAttribute('mask')
+    const landOpacityRaw = Number.parseFloat(landGroup.getAttribute('opacity') ?? '1')
+    const landOpacity = Number.isFinite(landOpacityRaw) ? Math.max(0, Math.min(1, landOpacityRaw)) : 1
+
+    const makeLayerSvg = () => {
+      const root = svgEl.cloneNode(false) as SVGSVGElement
+      root.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+      root.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+      root.setAttribute('width', String(outW))
+      root.setAttribute('height', String(outH))
+      if (!root.getAttribute('viewBox')) {
+        root.setAttribute('viewBox', `0 0 ${liveCanvas.width} ${liveCanvas.height}`)
+      }
+      root.appendChild(preparedDefs.cloneNode(true))
+      return root
+    }
+
+    // Pass 1: Ocean backdrop, carved rivers, and (when opacity === 1) base land/grain fills.
+    const pass1Clone = svgEl.cloneNode(true) as SVGSVGElement
+    const pass1Defs = pass1Clone.querySelector('defs')
+    if (pass1Defs?.parentNode) {
+      pass1Defs.parentNode.replaceChild(preparedDefs.cloneNode(true), pass1Defs)
+    }
+    pass1Clone.querySelectorAll('foreignObject').forEach((node) => node.parentNode?.removeChild(node))
+    pass1Clone.querySelectorAll('[data-coastal-relief]').forEach((node) => node.parentNode?.removeChild(node))
+    if (landOpacity < 0.999) {
+      pass1Clone.querySelectorAll('[data-land-group]').forEach((node) => node.parentNode?.removeChild(node))
+    }
+    await prepareSvgClone(pass1Clone, outW, outH)
+    const pass1Img = await rasterizePreparedSvg(pass1Clone)
+    if (pass1Img) {
+      outCtx.drawImage(pass1Img, 0, 0, outW, outH)
+    }
+
+    // Pass 2: Coastline mask clipping for the WebGL2/CPU terrain blend canvas (direct canvas draw, no toDataURL).
+    const scratch = document.createElement('canvas')
+    scratch.width = outW
+    scratch.height = outH
+    const sctx = scratch.getContext('2d')
+    if (sctx) {
+      if (landOpacity < 0.999) {
+        const landSvg = makeLayerSvg()
+        const landCopy = landGroup.cloneNode(true) as SVGGElement
+        landCopy.removeAttribute('opacity')
+        landCopy.querySelectorAll('foreignObject').forEach((node) => node.parentNode?.removeChild(node))
+        landSvg.appendChild(landCopy)
+        const landImg = await rasterizePreparedSvg(landSvg)
+        if (landImg) sctx.drawImage(landImg, 0, 0, outW, outH)
+
+        const maskCanvas = document.createElement('canvas')
+        maskCanvas.width = outW
+        maskCanvas.height = outH
+        const mctx = maskCanvas.getContext('2d')
+        if (mctx && landMask) {
+          const maskSvg = makeLayerSvg()
+          const maskWrapper = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+          maskWrapper.setAttribute('mask', landMask)
+          const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+          rect.setAttribute('width', String(liveCanvas.width))
+          rect.setAttribute('height', String(liveCanvas.height))
+          rect.setAttribute('fill', 'white')
+          maskWrapper.appendChild(rect)
+          maskSvg.appendChild(maskWrapper)
+          const maskImg = await rasterizePreparedSvg(maskSvg)
+          if (maskImg) {
+            mctx.drawImage(maskImg, 0, 0, outW, outH)
+            mctx.globalCompositeOperation = 'source-in'
+            mctx.drawImage(liveCanvas, 0, 0, outW, outH)
+            sctx.drawImage(maskCanvas, 0, 0, outW, outH)
+          }
+        }
+        outCtx.save()
+        outCtx.globalAlpha = landOpacity
+        outCtx.drawImage(scratch, 0, 0, outW, outH)
+        outCtx.restore()
+      } else if (landMask) {
+        const maskSvg = makeLayerSvg()
+        const maskWrapper = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+        maskWrapper.setAttribute('mask', landMask)
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+        rect.setAttribute('width', String(liveCanvas.width))
+        rect.setAttribute('height', String(liveCanvas.height))
+        rect.setAttribute('fill', 'white')
+        maskWrapper.appendChild(rect)
+        maskSvg.appendChild(maskWrapper)
+        const maskImg = await rasterizePreparedSvg(maskSvg)
+        if (maskImg) {
+          sctx.drawImage(maskImg, 0, 0, outW, outH)
+          sctx.globalCompositeOperation = 'source-in'
+          sctx.drawImage(liveCanvas, 0, 0, outW, outH)
+          sctx.globalCompositeOperation = 'source-over'
+          outCtx.drawImage(scratch, 0, 0, outW, outH)
+        }
+      } else {
+        outCtx.drawImage(liveCanvas, 0, 0, outW, outH)
+      }
+      scratch.width = 1
+      scratch.height = 1
+    }
+
+    // Pass 3: Coastal relief highlight/shadow SVG filter overlay.
+    const reliefGroup = svgEl.querySelector<SVGGElement>('[data-coastal-relief]')
+    if (reliefGroup) {
+      const reliefSvg = makeLayerSvg()
+      reliefSvg.appendChild(reliefGroup.cloneNode(true))
+      const reliefImg = await rasterizePreparedSvg(reliefSvg)
+      if (reliefImg) outCtx.drawImage(reliefImg, 0, 0, outW, outH)
+    }
+
+    return outCanvas
+  }
+
+  // Fallback path for SVGs without smart-composited blend canvas markers.
+  const clone = svgEl.cloneNode(true) as SVGSVGElement
   const liveCanvases = Array.from(svgEl.querySelectorAll('canvas'))
   const cloneForeignObjects = Array.from(clone.querySelectorAll('foreignObject'))
   liveCanvases.forEach((canvasEl, index) => {
@@ -404,42 +568,47 @@ export async function rasterizeBaseSvgToBlobUrl(
       fo.parentNode.removeChild(fo)
     }
   })
+  await prepareSvgClone(clone, outW, outH)
+  const rasterImg = await rasterizePreparedSvg(clone)
+  if (!rasterImg) return null
+  const outCanvas = document.createElement('canvas')
+  outCanvas.width = outW
+  outCanvas.height = outH
+  const outCtx = outCanvas.getContext('2d')
+  if (!outCtx) return null
+  outCtx.drawImage(rasterImg, 0, 0, outW, outH)
+  return outCanvas
+}
 
-  // Inline any external <image> hrefs inside SVG patterns
-  const svgImages = Array.from(clone.querySelectorAll('image'))
-  await Promise.all(
-    svgImages.map(async (node) => {
-      const href = node.getAttribute('href') || node.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
-      if (!href || href.startsWith('data:')) return
-      const dataUrl = await getInlinedDataUrl(href)
-      if (dataUrl) node.setAttribute('href', dataUrl)
-    })
-  )
-
-  const xml = new XMLSerializer().serializeToString(clone)
-  const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' })
-  const svgUrl = URL.createObjectURL(svgBlob)
-  try {
-    const rasterImg = await new Promise<HTMLImageElement | null>((resolve) => {
-      const img = new Image()
-      img.onload = () => resolve(img)
-      img.onerror = () => resolve(null)
-      img.src = svgUrl
-    })
-    if (!rasterImg) return null
-    const outCanvas = document.createElement('canvas')
-    outCanvas.width = outW
-    outCanvas.height = outH
-    const outCtx = outCanvas.getContext('2d')
-    if (!outCtx) return null
-    outCtx.drawImage(rasterImg, 0, 0, outW, outH)
-    const pngBlob = await new Promise<Blob | null>((resolve) => {
-      outCanvas.toBlob((res) => resolve(res), 'image/png')
-    })
-    return pngBlob ? URL.createObjectURL(pngBlob) : null
-  } finally {
-    URL.revokeObjectURL(svgUrl)
-  }
+/**
+ * Flatten the live base terrain SVG (ocean, rough coastlines, terrain blend canvas, coastal relief)
+ * into a single static raster blob URL at the requested LOD resolution so pan/zoom/stamping run
+ * with zero live SVG filters or foreignObject overhead.
+ */
+export async function rasterizeBaseSvgToBlobUrl(
+  svgEl: SVGSVGElement,
+  outW: number,
+  outH: number
+): Promise<string | null> {
+  if (typeof document === 'undefined') return null
+  const outCanvas = await compositeBaseSvgToCanvas(svgEl, outW, outH)
+  if (!outCanvas) return null
+  const blob = await new Promise<Blob | null>((resolve) => {
+    outCanvas.toBlob(
+      (res) => {
+        if (res) {
+          resolve(res)
+          return
+        }
+        outCanvas.toBlob((fallback) => resolve(fallback), 'image/png')
+      },
+      'image/webp',
+      0.94
+    )
+  })
+  outCanvas.width = 1
+  outCanvas.height = 1
+  return blob ? URL.createObjectURL(blob) : null
 }
 
 let cachedPaperGrainUrl: string | null = null

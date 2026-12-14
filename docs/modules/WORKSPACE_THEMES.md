@@ -2,6 +2,8 @@
 
 ## Bookshelf interaction
 
+New bookshelves default to **Spines** display. Missing or invalid display preferences also fall back to Spines; an existing saved **Covers** or **Spines** choice is preserved. Switch views from the bookshelf menu. The existing per-user local preference key and format are unchanged.
+
 In Spines and Covers views, hovering or focusing a book with the keyboard tips its top toward the viewer and reveals its pages. The bottom edge stays on the shelf, and the leaning book casts a shadow. Every shelf row shows its preview below the plank with an arrow pointing to the book, keeping the 3D tilt animation unobstructed on upper and lower shelves alike. The preview offers **Open**, cover upload, and shelf customization. Dragging a book or using the system's reduced-motion setting suppresses the tilt.
 
 ## Built-in signature styles

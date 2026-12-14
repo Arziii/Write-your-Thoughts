@@ -63,10 +63,13 @@ const rows = Math.ceil(height / tileSize)
 const halo = 1
 const cacheLimit = 240
 
-type Bounds = { left: number; top: number; right: number; bottom: number }
+export type TerrainBounds = { left: number; top: number; right: number; bottom: number }
+type Bounds = TerrainBounds
 type Tile = { x: number; y: number; width: number; height: number }
-type Segment = { start: WorldPoint; dx: number; dy: number; inverse: number; bounds: Bounds }
-type Texture = { pixels: ImageData; ux: number; uy: number; vx: number; vy: number; repeat: boolean }
+export type TerrainSegment = { start: WorldPoint; dx: number; dy: number; inverse: number; bounds: Bounds }
+type Segment = TerrainSegment
+export type TerrainTextureTransform = { pixels: ImageData; ux: number; uy: number; vx: number; vy: number; repeat: boolean }
+type Texture = TerrainTextureTransform
 type Material = { id: number; texture: Texture; height: Float32Array }
 type Prepared = {
   feature: TerrainFeature
@@ -117,11 +120,11 @@ function tilesIn(bounds: Bounds) {
   return tiles
 }
 
-function strokePadding(brush?: TerrainBrush) {
+export function strokePadding(brush?: TerrainBrush) {
   return brush ? (brush.shape ? 0 : brush.diameter / 2) + Math.max(8, coastDisplacementReach(brush.roughness) + 6) : 2
 }
 
-function featureBounds(feature: TerrainFeature) {
+export function featureBounds(feature: TerrainFeature) {
   return feature.brush?.shape === 'Fill' ? { left: 0, top: 0, right: width, bottom: height }
     : boundsOf(feature.points.map(toWorld), strokePadding(feature.brush))
 }
@@ -144,7 +147,7 @@ export function terrainBrushPath(points: MapPoint[], smooth: boolean) {
   return last ? `${path} ${curves.join(' ')} L ${last.x} ${last.y}` : path
 }
 
-function strokeSegments(points: WorldPoint[], brush: TerrainBrush): Segment[] {
+export function strokeSegments(points: WorldPoint[], brush: TerrainBrush): Segment[] {
   const reach = strokePadding(brush)
   const segments: Segment[] = []
   const add = (a: WorldPoint, b: WorldPoint, support: WorldPoint[]) => {
@@ -205,7 +208,7 @@ function addDistances(result: Float32Array, segments: Segment[], tile: Tile, fir
   }
 }
 
-function shapePath(points: WorldPoint[], shape?: TerrainShape) {
+export function shapePath(points: WorldPoint[], shape?: TerrainShape) {
   const path = new Path2D()
   if (points.length === 0) return path
   const { left, top, right, bottom } = boundsOf(points)
@@ -228,9 +231,21 @@ function shapePath(points: WorldPoint[], shape?: TerrainShape) {
 const reliefStep = 8
 const reliefColumns = Math.ceil(width / reliefStep) + 2
 const reliefRows = Math.ceil(height / reliefStep) + 2
+export const TERRAIN_RELIEF_STEP = reliefStep
+export const TERRAIN_RELIEF_COLUMNS = reliefColumns
+export const TERRAIN_RELIEF_ROWS = reliefRows
 const groundHeight = new Float32Array(reliefColumns * reliefRows)
 const materialHeights = new Map<string, Float32Array>()
 let groundReady = false
+
+export function makeTerrainHeightField(terrain: string, surface?: TerrainTile) {
+  return makeHeight(terrain, surface)
+}
+
+export function getGroundHeightField(): Float32Array {
+  if (!groundReady) makeHeight('Grassland')
+  return groundHeight
+}
 
 function makeHeight(terrain: string, surface?: TerrainTile) {
   const canonical = resolveTerrainName(terrain)
@@ -268,6 +283,10 @@ function elevationAt(field: Float32Array, x: number, y: number) {
   const i = row * reliefColumns + col
   return lerp(lerp(field[i], field[i + 1], u - col),
     lerp(field[i + reliefColumns], field[i + reliefColumns + 1], u - col), v - row)
+}
+
+export function textureTransformFor(pixels: ImageData, brush: TerrainBrush, generated: boolean): Texture {
+  return textureFor(pixels, brush, generated)
 }
 
 function textureFor(pixels: ImageData, brush: TerrainBrush, generated: boolean): Texture {
@@ -613,5 +632,17 @@ export class TerrainCompositor {
       image.data[i * 4 + 3] = alpha * 255
     }
     this.canvas.putImageData(image, target.x, target.y)
+  }
+
+  dispose() {
+    this.committedTiles.clear()
+    this.draftDistances.clear()
+    this.noise.clear()
+    this.materials.clear()
+    this.prepared = []
+    this.scene = []
+    this.draft = null
+    this.textures = undefined
+    this.surfaces = undefined
   }
 }

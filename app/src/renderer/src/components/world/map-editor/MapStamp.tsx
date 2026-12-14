@@ -370,16 +370,21 @@ export const MapStamp = memo(function MapStamp({
 
   function startDrag(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0 || stopDrag.current || stopRotate.current || stopResize.current) return
-    const bounds = event.currentTarget.parentElement?.getBoundingClientRect()
-    if (!bounds?.width || !bounds.height) return
-    const { width, height } = bounds
+    const parentEl = event.currentTarget.parentElement
+    const initialBounds = parentEl?.getBoundingClientRect()
+    if (!parentEl || !initialBounds?.width || !initialBounds.height) return
 
     event.stopPropagation()
     event.preventDefault()
     event.currentTarget.focus({ preventScroll: true })
     const { pointerId, clientX, clientY } = event
     let moved = false
+    let rafId = 0
+    let pendingPreview: { x: number; y: number } | null = null
     function dragPoint(next: globalThis.PointerEvent) {
+      const bounds = parentEl?.getBoundingClientRect()
+      const width = bounds?.width || initialBounds!.width
+      const height = bounds?.height || initialBounds!.height
       const dx = next.clientX - clientX
       const dy = next.clientY - clientY
       if (!moved && Math.hypot(dx, dy) < 3) return
@@ -392,7 +397,14 @@ export const MapStamp = memo(function MapStamp({
     function track(next: globalThis.PointerEvent) {
       if (next.pointerId !== pointerId) return
       const position = dragPoint(next)
-      if (position) setPreview(position)
+      if (!position) return
+      pendingPreview = position
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0
+          if (pendingPreview) setPreview(pendingPreview)
+        })
+      }
     }
     function finish(next: globalThis.PointerEvent) {
       if (next.pointerId !== pointerId) return
@@ -404,6 +416,11 @@ export const MapStamp = memo(function MapStamp({
       if (next.pointerId === pointerId) cancel()
     }
     function cleanup() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      pendingPreview = null
       window.removeEventListener('pointermove', track)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', cancelPointer)
@@ -435,6 +452,8 @@ export const MapStamp = memo(function MapStamp({
     const startPointer = Math.atan2(event.clientY - cy, event.clientX - cx) * 180 / Math.PI
     const startAngle = angle
     const { pointerId } = event
+    let rafId = 0
+    let pendingAngle: number | null = null
 
     function computeAngle(next: globalThis.PointerEvent) {
       const currentPointer = Math.atan2(next.clientY - cy, next.clientX - cx) * 180 / Math.PI
@@ -443,7 +462,13 @@ export const MapStamp = memo(function MapStamp({
     }
     function track(next: globalThis.PointerEvent) {
       if (next.pointerId !== pointerId) return
-      setPreviewAngle(computeAngle(next))
+      pendingAngle = computeAngle(next)
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0
+          if (pendingAngle !== null) setPreviewAngle(pendingAngle)
+        })
+      }
     }
     function finish(next: globalThis.PointerEvent) {
       if (next.pointerId !== pointerId) return
@@ -455,6 +480,11 @@ export const MapStamp = memo(function MapStamp({
       if (next.pointerId === pointerId) cancel()
     }
     function cleanup() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      pendingAngle = null
       window.removeEventListener('pointermove', track)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', cancelPointer)
@@ -486,6 +516,8 @@ export const MapStamp = memo(function MapStamp({
     const startDist = Math.max(8, Math.hypot(event.clientX - cx, event.clientY - cy))
     const startSize = size
     const { pointerId } = event
+    let rafId = 0
+    let pendingSize: number | null = null
 
     function computeSize(next: globalThis.PointerEvent) {
       const dist = Math.max(4, Math.hypot(next.clientX - cx, next.clientY - cy))
@@ -496,7 +528,13 @@ export const MapStamp = memo(function MapStamp({
     }
     function track(next: globalThis.PointerEvent) {
       if (next.pointerId !== pointerId) return
-      setPreviewSize(computeSize(next))
+      pendingSize = computeSize(next)
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = 0
+          if (pendingSize !== null) setPreviewSize(pendingSize)
+        })
+      }
     }
     function finish(next: globalThis.PointerEvent) {
       if (next.pointerId !== pointerId) return
@@ -508,6 +546,11 @@ export const MapStamp = memo(function MapStamp({
       if (next.pointerId === pointerId) cancel()
     }
     function cleanup() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      pendingSize = null
       window.removeEventListener('pointermove', track)
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', cancelPointer)

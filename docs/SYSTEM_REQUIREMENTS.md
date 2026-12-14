@@ -15,18 +15,23 @@ Applies to the current Windows open beta. **Verified CPU, RAM and GPU minimums h
 | --- | --- |
 | Writing, lore and small projects/maps | Recent 64-bit processor and **8 GB RAM**. An SSD is preferable. This configuration has not been certified as a minimum. |
 | Regular painted-map editing | Modern **four-core CPU with good single-core performance**, **16 GB RAM** and an **SSD**. Map complexity and other running apps still affect responsiveness. |
-| Graphics | Integrated graphics are not excluded by an app-level GPU requirement. Use supported graphics drivers. A dedicated GPU may help display compositing, but is **not a required purchase** and does not remove CPU bottlenecks. No GPU model or VRAM minimum is validated. |
+| Graphics | Integrated graphics remain supported via automatic CPU fallback (`TerrainCompositor`). Hardware WebGL2 (respecting Chromium's driver blocklist; software WebGL backends such as SwiftShader/llvmpipe automatically stay on CPU) accelerates Smart Terrain Blending and relief shading, but **no GPU model or minimum VRAM is validated** across integrated or older laptops. |
 | Large or densely detailed maps | Additional CPU/RAM headroom may help, but there is no qualified configuration that guarantees smooth editing at every map size. Try a representative scene before building a large world. |
 
 These suggestions do not establish that an ordinary laptop is incapable of using the app. Writing and a simple map are different workloads from a dense painted atlas. Start with **Sample World** and try painting, dragging, zooming, undo and PNG export on your own machine. A small sample is a useful check, not proof that every larger project will perform well.
 
 ## Why Map Studio needs more resources
 
-The current editor combines SVG, Canvas 2D, cached display images and stamps. Smart Terrain Blending calculates pixel tiles on the renderer CPU; terrain generation, relief, path redraws and full-resolution export can also take substantial work. Purchasing a faster graphics card alone does not make those operations GPU-based.
+Map Studio uses a **hybrid CPU + Web Worker + WebGL2** architecture:
+- **CPU (Main Thread):** Owns input, stroke/path geometry, selection, 40-step undo/redo, SVG coastline masks/filters, and disk persistence.
+- **Web Worker (`terrainPrep.worker.ts`):** Generates `384×384` procedural biome tiles and `800×500` terrain relief fields off the main thread (with synchronous fallback when Workers are restricted).
+- **WebGL2 (`WebGL2TerrainRenderer`, 48-tile LRU cache, ~40 MB VRAM budget):** Evaluates stroke distance fields, fractal noise grain, biome texture sampling, color harmonization, and relief hillshading on hardware WebGL2 GPUs, automatically falling back to Canvas 2D (`TerrainCompositor`) if WebGL2 is unavailable, software-emulated, errors, or loses GPU context.
 
-Wide or long strokes, many overlapping materials, relief effects, dense roads/rivers/stamps and high-resolution imports can increase CPU work and memory use. Stalls are possible on faster computers too. No 60 FPS claim, maximum smooth layer count or multi-device performance certification is currently made.
+Wide or long strokes, many overlapping materials, SVG coastal relief filters during LOD baking/PNG export, dense vector paths/stamps, and high-resolution imports can still increase CPU, GPU, and memory load. Stalls are still possible, and no universal 60 FPS claim, maximum smooth layer count, or cross-device certification is made.
 
-For implementation context, see [Map editor](modules/MAP_EDITOR.md). Its terrain compositor uses Canvas 2D with `willReadFrequently`; [MDN describes this as a software-backed canvas setting](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/getContext#willreadfrequently).
+**Tested vs. untested hardware:** Verified on a Windows 11 laptop configuration (`AMD Ryzen 9 7945HX`, `15.2 GB RAM`, hardware `NVIDIA GeForce RTX 4060 Laptop GPU` Direct3D11/ANGLE, 240 Hz display; see [Testing](TESTING.md)). Integrated graphics (Intel UHD/Arc, AMD Radeon iGPU, Apple Silicon), low-VRAM laptops, battery-saver power profiles, and multi-monitor mixed-DPI setups remain **untested** and may fall back or perform differently.
+
+For implementation context, see [Map editor](modules/MAP_EDITOR.md).
 
 ## Practical steps on a slower laptop
 

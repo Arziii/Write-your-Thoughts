@@ -22,7 +22,8 @@ This document tracks open limitations and recently resolved issues. Verification
 - Kokoro preview and chapter WAV export process different passage boundaries, and installed system voices vary by OS.
 
 ### MAP-01 Large maps and raster imports
-- Minimum CPU/RAM/GPU configurations and smooth-editing scale have not been qualified across laptop classes. Map terrain blending performs CPU work; a dedicated GPU alone does not guarantee responsiveness. See [system requirements and map guidance](SYSTEM_REQUIREMENTS.md) for provisional suggestions and lighter workflows.
+- Provisional hardware guidance only: the hybrid WebGL2/Worker/CPU Map Studio pipeline was measured on `AMD Ryzen 9 7945HX` + `NVIDIA GeForce RTX 4060 Laptop GPU` (Windows 11, Direct3D11/ANGLE); integrated Intel/AMD GPUs, macOS/Linux drivers, low-VRAM GPUs, and software renderers remain untested live (software WebGL2 renderers automatically drop back to CPU `TerrainCompositor`).
+- Under extreme stroke density (`221` features), the GPU `48`-tile LRU cache (`~40 MB` VRAM budget) evicts untouched tiles; **Redo** or panning back across evicted tiles recomputes those GPU tiles (~`935 ms` measured on dense redo vs `98 ms` on cached undo). Large SVG `<filter>` coastal relief baking and lossless `3840×1920` PNG export remain CPU-assisted steps (`~1.24 s` full export).
 - In-memory map undo history is capped at 40 steps, and painted map JSON files are capped at 50 MB per map (`<userData>/map-data/<mapId>.json`).
 - Terrain-aware road classification reads authored vector/painted layers and stamps; for imported raster images, choose a manual road texture. See [Map Editor](modules/MAP_EDITOR.md) and [map asset credits](../assets/maps/LICENSES.md).
 

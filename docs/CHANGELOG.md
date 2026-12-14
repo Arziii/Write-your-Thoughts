@@ -5,7 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Title bar network badge in Local Mode (2026-12-14):** Hid the passive `Online` / `Offline` network pill in `TitleBar.tsx` when running in Local Mode (`isGuest` or no signed-in cloud account) so **Local only** stays uncluttered and unambiguous.
+- **Map Studio hybrid CPU + Worker + WebGL2 renderer (2026-12-14):** Offloaded procedural biome (`384×384`) and terrain relief (`800×500`) preparation to a ref-counted Web Worker (`terrainPrep.worker.ts`), accelerated Smart Terrain Blending and relief hillshading on hardware WebGL2 MRT tiles (`48`-tile LRU VRAM budget) with automatic Canvas 2D CPU fallback and context-loss recovery (`HybridTerrainEngine`), kept terrain caches warm across live/LOD transitions, coalesced stamp/canvas input frames with `requestAnimationFrame` and `blur` resets, and eliminated synchronous `3840×1920` `toDataURL('image/png')` stalls in LOD baking and PNG export.
+- **Bookshelf default (2026-12-10):** New or unset bookshelf displays use Spines. Existing saved Covers/Spines choices remain available and are preserved.
+
 ### Added
+- **Map Studio performance benchmark & hybrid tests (2026-12-14):** Added deterministic `small`/`typical`/`dense` fixtures (`mapBenchmarkFixtures.ts`), `app/scripts/benchmark-map-studio.mjs` (`--verify-gpu` / `--compare`), and `app/tests/map-hybrid-renderer.test.mjs` (**99 total tests across 9 suites**).
 - **Hardware guidance (2026-12-10):** Added suggested writing/map configurations, explicit limits on unverified minimums, and practical Map Studio guidance for slower laptops. Clarified that a dedicated GPU does not eliminate current CPU terrain work.
 - **In-app studio tutorial (2026-12-09):** Optional eight-step guide covering the library, writing, lore, maps, history/calendar, saving, export and backups. Open it from the title bar, **F1**, or **Ctrl+K → Open Tutorial**. Includes a dismissible first-use invitation, direct screen links, pause/resume, skip and replay; progress stays on this device per profile.
 - **Keyboard-accessible Story Web directory (`PA-006`, 2026-12-09):** Added `#story-web-toggle-list` and a synchronized `#story-web-accessible-panel` drawer in `RelationshipGraphView.tsx` with `aria-live="polite"` selection announcements, `ArrowUp`/`ArrowDown`/`Home`/`End` traversal, `prefers-reduced-motion`-aware camera centering, clickable neighbor navigation, and keyboard **Open**, **Add Relationship**, and inline **Edit** controls.

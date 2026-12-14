@@ -260,20 +260,16 @@ function paintPlainsOverlay(context: CanvasRenderingContext2D, size: number, see
   context.restore()
 }
 
-// Generate a mathematically seamless 384x384 painterly watercolor/parchment tile
-// free of baked landforms so map stamps stay visually dominant.
-export function makeProceduralBiomeTile(name: string): TerrainTile {
+export function computeProceduralBiomePixels(name: string): {
+  canonicalName: string
+  width: number
+  height: number
+  seed: number
+  pixels: Uint8ClampedArray
+} {
   const biome = profile(name)
-  const cached = proceduralTileCache.get(biome.name)
-  if (cached) return cached
-
   const size = 384
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('Unable to generate biome tile')
-  const image = context.createImageData(size, size)
+  const data = new Uint8ClampedArray(size * size * 4)
 
   for (let y = 0; y < size; y++) {
     const v = y / size
@@ -308,24 +304,148 @@ export function makeProceduralBiomeTile(name: string): TerrainTile {
           ? mix(biome.low[c], biome.mid[c], tone * 2)
           : mix(biome.mid[c], biome.high[c], (tone - 0.5) * 2)
         const painted = mix(base, biome.accent[c], accentMix) + paper
-        image.data[index + c] = Math.max(0, Math.min(255, Math.round(painted)))
+        data[index + c] = Math.max(0, Math.min(255, Math.round(painted)))
       }
-      image.data[index + 3] = 255
+      data[index + 3] = 255
     }
   }
 
-  context.putImageData(image, 0, 0)
-  if (biome.name === 'Plains') {
-    paintPlainsOverlay(context, size, biome.seed)
+  return { canonicalName: biome.name, width: size, height: size, seed: biome.seed, pixels: data }
+}
+
+export function finalizeProceduralBiomeTile(
+  canonicalName: string,
+  width: number,
+  height: number,
+  seed: number,
+  pixels: Uint8ClampedArray
+): TerrainTile {
+  const cached = proceduralTileCache.get(canonicalName)
+  if (cached) return cached
+
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Unable to generate biome tile')
+  const image = context.createImageData(width, height)
+  image.data.set(pixels)
+
+  let finalPixels = image
+  let url = ''
+  if (canonicalName === 'Plains') {
+    context.putImageData(image, 0, 0)
+    paintPlainsOverlay(context, width, seed)
+    finalPixels = context.getImageData(0, 0, width, height)
+    url = canvas.toDataURL('image/png')
+  } else {
+    context.putImageData(image, 0, 0)
+    url = canvas.toDataURL('image/png')
   }
-  const finalPixels = biome.name === 'Plains' ? context.getImageData(0, 0, size, size) : image
-  const tile: TerrainTile = { url: canvas.toDataURL('image/png'), pixels: finalPixels }
-  proceduralTileCache.set(biome.name, tile)
+  const tile: TerrainTile = { url, pixels: finalPixels }
+  proceduralTileCache.set(canonicalName, tile)
   return tile
+}
+
+export function getCachedProceduralBiomeTile(name: string): TerrainTile | undefined {
+  return proceduralTileCache.get(profile(name).name)
+}
+
+// Generate a mathematically seamless 384x384 painterly watercolor/parchment tile
+// free of baked landforms so map stamps stay visually dominant.
+export function makeProceduralBiomeTile(name: string): TerrainTile {
+  const biome = profile(name)
+  const cached = proceduralTileCache.get(biome.name)
+  if (cached) return cached
+  const computed = computeProceduralBiomePixels(biome.name)
+  return finalizeProceduralBiomeTile(
+    computed.canonicalName,
+    computed.width,
+    computed.height,
+    computed.seed,
+    computed.pixels
+  )
 }
 
 const noise = terrainNoise
 const yieldToRenderer = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+
+export function computeTerrainSurfaceBuffers(settings: TerrainSurface): {
+  width: number
+  height: number
+  pixels: Uint8ClampedArray
+  elevation: Float32Array
+} {
+  const width = 800
+  const height = 500
+  const elevation = new Float32Array(width * height)
+  const biome = profile(settings.terrain)
+  const angle = settings.rotation * Math.PI / 180
+  const frequency = 100 / Math.max(25, settings.scale) / 54
+  const cos = Math.cos(angle) * frequency
+  const sin = Math.sin(angle) * frequency
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const u = x * cos + y * sin
+      const v = y * cos - x * sin
+      const a = u + (noise(u * 0.62 + 19, v * 0.62 - 4) - 0.5) * 2.1
+      const b = v + (noise(u * 0.58 - 11, v * 0.58 + 21) - 0.5) * 2.1
+      const broad = noise(a * 0.62, b * 0.62)
+      const hills = noise(a * 1.45 - b * 0.93 - 37, a * 0.93 + b * 1.45)
+      const brokenSlopes = noise(a * 2.2 + b * 2.1, b * 2.2 - a * 2.1 + 13)
+      const channels = noise(a * 3.8 + b * 1.7 + 59, b * 4.9 - a * 1.7)
+      const ridge = 1 - Math.abs(2 * channels - 1)
+      const detail = noise(a * 8.6 - b * 2.9, b * 8.6 + a * 2.9 - 72)
+      const highGround = smooth(clamp((broad * 0.75 + hills * 0.25 - 0.33) / 0.43))
+      const ridgeStrength = highGround * mix(0.034, 0.11, brokenSlopes)
+      elevation[y * width + x] = broad * 0.49 + hills * 0.26 + brokenSlopes * 0.105 +
+        smooth(ridge) * ridgeStrength + detail * mix(0.018, 0.045, highGround)
+    }
+  }
+
+  const pixels = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x
+      const dx = elevation[y * width + Math.min(width - 1, x + 1)] - elevation[y * width + Math.max(0, x - 1)]
+      const dy = elevation[Math.min(height - 1, y + 1) * width + x] - elevation[Math.max(0, y - 1) * width + x]
+      const gx = dx * 13
+      const gy = dy * 13
+      const diffuse = clamp((0.82 + gx * 0.4 + gy * 0.4) / Math.hypot(1, gx, gy))
+      const light = 0.57 + diffuse * 0.46
+      const mottling = noise(x / 4.2 + 9, y / 4.2 - 11) - 0.5
+      const grain = (mottling * 14 + (lattice(x, y) - 0.5) * 7) * biome.grain
+      const tone = smooth(clamp((elevation[i] + mottling * 0.11 - 0.17) / 0.59))
+      for (let c = 0; c < 3; c++) {
+        const base = tone < 0.5
+          ? mix(biome.low[c], biome.mid[c], tone * 2)
+          : mix(biome.mid[c], biome.high[c], (tone - 0.5) * 2)
+        pixels[i * 4 + c] = Math.max(0, Math.min(255, Math.round(base * light + grain)))
+      }
+      pixels[i * 4 + 3] = 255
+    }
+  }
+
+  return { width, height, pixels, elevation }
+}
+
+export function finalizeTerrainSurfaceTile(
+  width: number,
+  height: number,
+  pixels: Uint8ClampedArray,
+  elevation: Float32Array
+): TerrainTile {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Unable to generate terrain surface')
+  const image = context.createImageData(width, height)
+  image.data.set(pixels)
+  context.putImageData(image, 0, 0)
+  return { url: canvas.toDataURL('image/jpeg', 0.9), pixels: image, elevation }
+}
 
 // Build a single map-space height field. Position, scale and rotation determine
 // the result, so another stroke with those settings meets the same landforms.

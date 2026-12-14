@@ -10,8 +10,10 @@ import MapDraftImportModal from './MapDraftImportModal'
 import { getSeamlessTerrain } from './seamlessTerrain'
 import type { TerrainTile } from './seamlessTerrain'
 import { defaultTerrain, defaultWater, terrainTextures, waterTextures } from './terrainAssets'
-import { makeProceduralBiomeTile, makeTerrainSurface, resolveTerrainName, terrainSurfaceKey } from './terrainSurface'
+import { getCachedProceduralBiomeTile, resolveTerrainName, terrainSurfaceKey } from './terrainSurface'
+import { acquireTerrainPrepWorker, requestBiomeTileAsync, requestTerrainSurfaceAsync } from './terrainPrepClient'
 import TerrainBlendLayer from './TerrainBlendLayer'
+import { HybridTerrainEngine } from './hybridTerrainEngine'
 import { coastDisplacementReach, coastDisplacementScale, coastTurbulenceFrequency, defaultTerrainBlend, terrainBrushPath as brushPath } from './terrainBlend'
 import type { TerrainBrush as BrushStyle, TerrainShape as Shape, TerrainTextures } from './terrainBlend'
 import { MapStamp, stampBlendVisuals, stampWidthFraction } from './MapStamp'
@@ -391,6 +393,47 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
   const pendingPersistRef = useRef<Feature[] | null>(null)
   const persistTimerRef = useRef<number | null>(null)
   const baseSvgRef = useRef<SVGSVGElement | null>(null)
+  const terrainEngineRef = useRef<HybridTerrainEngine | null>(null)
+  const terrainEngineMapIdRef = useRef<string | null>(null)
+  const [, setTerrainEngineTick] = useState(0)
+  if (!terrainEngineRef.current || terrainEngineMapIdRef.current !== mapId) {
+    terrainEngineRef.current?.dispose()
+    terrainEngineMapIdRef.current = mapId
+    terrainEngineRef.current = new HybridTerrainEngine()
+  }
+  const terrainEngine = terrainEngineRef.current
+
+  useEffect(() => {
+    if (!terrainEngineRef.current || terrainEngineMapIdRef.current !== mapId) {
+      terrainEngineMapIdRef.current = mapId
+      terrainEngineRef.current = new HybridTerrainEngine()
+      setTerrainEngineTick(tick => tick + 1)
+    }
+    const engine = terrainEngineRef.current
+    const win = window as unknown as {
+      __wytMapPerf?: {
+        getDiagnostics: () => ReturnType<HybridTerrainEngine['getDiagnostics']>
+        waitForIdle: () => Promise<void>
+        forceBackend: (mode: 'auto' | 'gpu' | 'cpu') => void
+        simulateContextLoss: () => unknown
+        compareGpuVsCpu: () => ReturnType<HybridTerrainEngine['compareGpuVsCpu']>
+      }
+    }
+    const api = {
+      getDiagnostics: () => engine.getDiagnostics(),
+      waitForIdle: () => engine.waitForIdle(),
+      forceBackend: (mode: 'auto' | 'gpu' | 'cpu') => engine.forceBackend(mode),
+      simulateContextLoss: () => engine.simulateContextLoss(),
+      compareGpuVsCpu: () => engine.compareGpuVsCpu(),
+    }
+    win.__wytMapPerf = api
+    return () => {
+      if (win.__wytMapPerf === api) delete win.__wytMapPerf
+      engine.dispose()
+      if (terrainEngineRef.current === engine) terrainEngineRef.current = null
+    }
+  }, [mapId])
+
   const [baseRaster, setBaseRaster] = useState<{
     version: number
     lowUrl: string | null
@@ -436,8 +479,10 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
     return settings && !feature.hidden ? [terrainSurfaceKey(settings)] : []
   }))].sort())
 
+  useEffect(() => acquireTerrainPrepWorker(), [])
+
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     const cache = surfaceCache.current
     const keys = JSON.parse(surfaceKeys) as string[]
     // Keep active fields and a few recent ones so undo/redo can reuse them.
@@ -447,33 +492,44 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
     }
     setSurfaces(Object.fromEntries(cache))
     async function generate() {
-      for (const key of keys) {
-        if (cancelled) return
-        if (cache.has(key)) continue
+      const pending = keys.filter(key => !cache.has(key))
+      await Promise.all(pending.map(async (key) => {
+        if (controller.signal.aborted) return
         const [terrain, scale, rotation] = JSON.parse(key) as [string, number, number]
-        const image = await makeTerrainSurface({ terrain, scale, rotation }, () => cancelled)
-        if (cancelled || !image) return
+        const image = await requestTerrainSurfaceAsync({ terrain, scale, rotation }, controller.signal)
+        if (controller.signal.aborted || !image) return
         cache.set(key, image)
-        setSurfaces(current => ({ ...current, [key]: image }))
-      }
+        setSurfaces(current => current[key] === image ? current : { ...current, [key]: image })
+      }))
     }
     void generate().catch(error => {
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         console.error('Could not generate terrain relief', error)
         setError('Could not generate relief. The terrain texture will be used instead.')
       }
     })
-    return () => { cancelled = true }
+    return () => controller.abort()
   }, [surfaceKeys])
 
   useEffect(() => {
     if (!hasTerrain) return
-    let active = true
+    const controller = new AbortController()
     const needed = new Set<string>(JSON.parse(textureKeys))
     const biomeUpdates: TerrainTextures = {}
     for (const { name } of terrainTextures) {
       if (!needed.has(name)) continue
-      biomeUpdates[name] = makeProceduralBiomeTile(name)
+      const cached = getCachedProceduralBiomeTile(name)
+      if (cached) {
+        biomeUpdates[name] = cached
+        continue
+      }
+      void requestBiomeTileAsync(name, controller.signal).then(tile => {
+        if (!controller.signal.aborted && tile) {
+          setSeamlessTiles(current => current[name] === tile ? current : { ...current, [name]: tile })
+        }
+      }).catch(error => {
+        if (!controller.signal.aborted) console.error('Could not prepare biome texture:', name, error)
+      })
     }
     if (Object.keys(biomeUpdates).length) {
       setSeamlessTiles(current => {
@@ -484,10 +540,12 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
     for (const { name, url } of waterTextures) {
       if (!needed.has(name)) continue
       getSeamlessTerrain(url).then(tile => {
-        if (active) setSeamlessTiles(current => current[name] === tile ? current : { ...current, [name]: tile })
+        if (!controller.signal.aborted) {
+          setSeamlessTiles(current => current[name] === tile ? current : { ...current, [name]: tile })
+        }
       }).catch(error => console.error('Could not prepare water texture:', name, error))
     }
-    return () => { active = false }
+    return () => controller.abort()
   }, [hasTerrain, textureKeys])
 
   useEffect(() => {
@@ -784,8 +842,9 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
     if (exportingPng) return
     setExportingPng(true)
     try {
-      // Allow live full-resolution base SVG + TerrainBlendLayer canvas to mount before snapshotting
+      // Allow live full-resolution base SVG + TerrainBlendLayer canvas to mount and finish GPU/CPU render before snapshotting
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      await terrainEngine.waitForIdle()
       await exportMapToPng({
         containerEl: mapWorkspaceRef.current,
         mapName,
@@ -1298,11 +1357,13 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
     if (!wantTier) return
     let cancelled = false
     const timer = window.setTimeout(() => {
-      const svgEl = baseSvgRef.current
-      if (cancelled || !svgEl) return
-      const outW = wantTier === 'high' ? 3072 : 1536
-      const outH = wantTier === 'high' ? 1536 : 768
-      void rasterizeBaseSvgToBlobUrl(svgEl, outW, outH).then((url) => {
+      void (async () => {
+        await terrainEngine.waitForIdle()
+        const svgEl = baseSvgRef.current
+        if (cancelled || !svgEl) return
+        const outW = wantTier === 'high' ? 3072 : 1536
+        const outH = wantTier === 'high' ? 1536 : 768
+        const url = await rasterizeBaseSvgToBlobUrl(svgEl, outW, outH)
         if (cancelled) {
           if (url) URL.revokeObjectURL(url)
           return
@@ -1327,7 +1388,7 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
           baseRasterUrlsRef.current = { lowUrl: next.lowUrl, highUrl: next.highUrl }
           return next
         })
-      })
+      })()
     }, wantTier === 'low' ? 120 : 80)
     return () => {
       cancelled = true
@@ -1526,7 +1587,7 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
             />
           </g>
         ))}
-        <g mask={`url(#${mask})`} opacity={showWater ? 1 : .38}>
+        <g data-land-group="" mask={`url(#${mask})`} opacity={showWater ? 1 : .38}>
           <rect width={mapWidth} height={mapHeight} fill={`url(#${elementId}-land)`} />
           {paperGrainTileUrl && (
             <rect width={mapWidth} height={mapHeight} fill={`url(#${texture})`} opacity=".27" style={{ mixBlendMode: 'multiply' }} />
@@ -1542,9 +1603,9 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
               mask={`url(#${elementId}-blend-${feature.id})`} opacity={brush.opacity ?? 1} />
           ))}
           {smartCompositing && <TerrainBlendLayer features={committedTerrain} draft={terrainDraft}
-            textures={seamlessTiles} surfaces={surfaces} />}
+            textures={seamlessTiles} surfaces={surfaces} engine={terrainEngine} immediate={exportingPng} />}
         </g>
-        {renderRelief && <g filter={`url(#${reliefFilter})`}>
+        {renderRelief && <g data-coastal-relief="" filter={`url(#${reliefFilter})`}>
           <rect width={mapWidth} height={mapHeight} fill="white"
             mask={`url(#${terrain === committedTerrain ? mask : reliefMask})`} />
         </g>}
@@ -1553,7 +1614,7 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
   }, [
     hasFeatures, showLiveSvg, elementId, texture, feather, filters, mask, reliefMask, reliefFilter,
     paperGrainTileUrl, showWater, showRelief, committedTerrain, terrainDraft,
-    smartCompositing, carvedRivers, seamlessTiles, surfaces,
+    smartCompositing, carvedRivers, seamlessTiles, surfaces, terrainEngine, exportingPng,
   ])
 
   const activeVertex = moving && vertex !== null ? selected?.points[vertex] : undefined

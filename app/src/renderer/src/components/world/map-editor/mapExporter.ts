@@ -5,6 +5,7 @@ import type { MapScaleConfig } from './mapScale'
 import { stampWidthFraction, waterSurfaceStampIds } from './MapStamp'
 import type { StampSurface } from './MapStamp'
 import type { MapFeature } from './ParchmentMapTools'
+import { compositeBaseSvgToCanvas } from './stampSpriteCache'
 
 const ink = '#392e1d'
 
@@ -25,82 +26,6 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error(`Failed to load image for export: ${src}`))
     img.src = src
   })
-}
-
-async function imageToDataUrl(src: string, cache: Map<string, string>): Promise<string | null> {
-  if (!src) return null
-  if (src.startsWith('data:')) return src
-  const cached = cache.get(src)
-  if (cached) return cached
-  try {
-    const img = await loadImage(src)
-    const w = img.naturalWidth || img.width || 1
-    const h = img.naturalHeight || img.height || 1
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-    ctx.drawImage(img, 0, 0, w, h)
-    const dataUrl = canvas.toDataURL('image/png')
-    cache.set(src, dataUrl)
-    return dataUrl
-  } catch {
-    return null
-  }
-}
-
-async function serializeBaseSvg(svgEl: SVGSVGElement, outW: number, outH: number): Promise<HTMLImageElement | null> {
-  const clone = svgEl.cloneNode(true) as SVGSVGElement
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-  clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
-  clone.setAttribute('width', String(outW))
-  clone.setAttribute('height', String(outH))
-  if (!clone.getAttribute('viewBox')) clone.setAttribute('viewBox', `0 0 ${outW} ${outH}`)
-
-  // Replace live <foreignObject><canvas data-terrain-blend /></foreignObject> with an SVG <image>
-  const liveCanvases = Array.from(svgEl.querySelectorAll('canvas'))
-  const cloneForeignObjects = Array.from(clone.querySelectorAll('foreignObject'))
-  liveCanvases.forEach((canvasEl, index) => {
-    const fo = cloneForeignObjects[index]
-    if (!fo || !fo.parentNode) return
-    try {
-      const dataUrl = canvasEl.toDataURL('image/png')
-      const svgImage = document.createElementNS('http://www.w3.org/2000/svg', 'image')
-      svgImage.setAttribute('x', fo.getAttribute('x') ?? '0')
-      svgImage.setAttribute('y', fo.getAttribute('y') ?? '0')
-      svgImage.setAttribute('width', fo.getAttribute('width') ?? String(outW))
-      svgImage.setAttribute('height', fo.getAttribute('height') ?? String(outH))
-      svgImage.setAttribute('preserveAspectRatio', 'none')
-      svgImage.setAttribute('href', dataUrl)
-      fo.parentNode.replaceChild(svgImage, fo)
-    } catch {
-      fo.parentNode.removeChild(fo)
-    }
-  })
-
-  // Inline external image hrefs inside defs/patterns so standalone SVG blob renders completely
-  const dataUrlCache = new Map<string, string>()
-  const svgImages = Array.from(clone.querySelectorAll('image'))
-  await Promise.all(
-    svgImages.map(async (node) => {
-      const href = node.getAttribute('href') || node.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
-      if (!href || href.startsWith('data:')) return
-      const dataUrl = await imageToDataUrl(href, dataUrlCache)
-      if (dataUrl) {
-        node.setAttribute('href', dataUrl)
-      }
-    })
-  )
-
-  const xml = new XMLSerializer().serializeToString(clone)
-  const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  try {
-    return await loadImage(url)
-  } finally {
-    URL.revokeObjectURL(url)
-  }
 }
 
 function drawLegacyStampVector(ctx: CanvasRenderingContext2D, tool: string) {
@@ -218,8 +143,12 @@ export async function exportMapToPng({
 
   const baseSvg = containerEl.querySelector<SVGSVGElement>('svg[data-map-base-svg]')
   if (baseSvg) {
-    const svgRaster = await serializeBaseSvg(baseSvg, outW, outH)
-    if (svgRaster) ctx.drawImage(svgRaster, 0, 0, outW, outH)
+    const baseCanvas = await compositeBaseSvgToCanvas(baseSvg, outW, outH)
+    if (baseCanvas) {
+      ctx.drawImage(baseCanvas, 0, 0, outW, outH)
+      baseCanvas.width = 1
+      baseCanvas.height = 1
+    }
   }
 
   const pathCanvas = containerEl.querySelector<HTMLCanvasElement>('canvas[data-atlas-paths]')

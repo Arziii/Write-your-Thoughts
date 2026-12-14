@@ -448,7 +448,7 @@ export function createInitialShelfState(books: Book[]): DashboardShelfState {
 
   return {
     theme: 'global',
-    viewMode: 'covers',
+    viewMode: 'spines',
     shelves: [
       {
         id: 'currently-writing',
@@ -520,7 +520,7 @@ export function reconcileShelfState(
   }
 
   const theme: ShelfThemeId = SHELF_THEMES[state.theme] ? state.theme : 'oak'
-  const viewMode: ShelfViewMode = state.viewMode === 'spines' ? 'spines' : 'covers'
+  const viewMode: ShelfViewMode = state.viewMode === 'covers' ? 'covers' : 'spines'
 
   return {
     theme,
@@ -664,7 +664,7 @@ export function loadShelfState(
     const parsed = JSON.parse(raw) as Partial<DashboardShelfState>
     const candidate: DashboardShelfState = {
       theme: parsed.theme && SHELF_THEMES[parsed.theme] ? parsed.theme : 'oak',
-      viewMode: parsed.viewMode === 'spines' ? 'spines' : 'covers',
+      viewMode: parsed.viewMode === 'covers' ? 'covers' : 'spines',
       shelves: Array.isArray(parsed.shelves) ? parsed.shelves : [],
       bookStyles:
         parsed.bookStyles && typeof parsed.bookStyles === 'object' ? parsed.bookStyles : {},
