@@ -8,6 +8,8 @@ Cloud authorization depends on deployed Postgres policies and storage rules. For
 
 ## Synchronization
 
+The optional tutorial's status and step are device preferences under renderer localStorage `wyt-tutorial-v1:<userId>`. `useTutorial` reloads progress and closes the guide when the active identity changes. Invalid or unavailable storage starts fresh; writes that fail retain progress for the current session. These keys are outside SQLite, cloud sync and `.wyt` archives. No migration, IPC or sync mapping is needed.
+
 **Document import:** `commitImportBatch` schedules cloud work after confirmed imports, a newly created destination, or a reported partial record. Existing local-guest/account filters still determine whether anything can sync. Stop requests are checked between items; completed records remain local and failed/unconfirmed writes require review. UI reconciliation updates the active chapter/lore lists only while the destination book is still active. No row mapping, account ownership or migration changes accompany the import limits/cancellation work.
 
 **Save feedback:** `useEditorSave` confirms local persistence without invoking `syncNow` when the current user is a local guest, absent, or using the browser mock. Only a connected account receives cloud-synced/pending messages after a successful local flush. Late cloud results cannot acknowledge newer pending editor edits or an account switch. This changes feedback and explicit-save gating, not row mappings, schema, backup scope or background synchronization. Map-layer feedback is device-local and follows the sidecar queue rather than cloud state.

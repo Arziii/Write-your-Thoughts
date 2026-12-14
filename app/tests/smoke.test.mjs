@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import './save-status.test.mjs'
 import './voice-capability.test.mjs'
 import './import-safety.test.mjs'
+import './tutorial-title.test.mjs'
 import './workspace-backups.test.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))

@@ -25,6 +25,7 @@ See the exact column defaults, foreign keys, indexes and legacy ALTERs in the so
 
 | Data | Location |
 | --- | --- |
+| Tutorial status and last step | Renderer localStorage `wyt-tutorial-v1:<userId>`, version 1; per-profile device preference, excluded from SQLite, cloud sync and `.wyt` backups. Invalid/unavailable storage falls back to fresh session progress. |
 | Imported raster map bytes | `<userData>/map-images/<mapId>` |
 | Painted geometry, brushes, stamps, labels and atlas paths | `<userData>/map-data/<mapId>.json` (up to `50 MB` per map, atomic `.tmp` + rename writes via `maps:saveFeatures`, cleaned up on `maps:delete`, `books:permanentDelete`, and `books:emptyTrash`, with one-time auto-migration from legacy `wyt-parchment-map-<mapId>` in `localStorage`) |
 | Last selected atlas | renderer localStorage under `wyt-map-selection-<bookId>` |

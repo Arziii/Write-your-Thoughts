@@ -20,6 +20,8 @@
 
 ## Data flow
 
+The optional tutorial is hosted in `AppLayout`, using shared modal controls and existing navigation routes. Its static steps live in `shared/tutorial.ts`; `useTutorial` keeps versioned progress in profile-scoped renderer storage. It offers guidance and pauses before opening a screen, without creating records or invoking providers. **F1** opens/resumes it; **Ctrl+K** is suspended while the guide is open to avoid stacking dialogs.
+
 The desktop write path is UI → state or save hook → `window.api` → main IPC → SQLite or filesystem. `initDatabase` initializes local tables and legacy migrations. `dbRun` saves SQLite to disk. `dbRunQueuedEdit` can transact an entity update, a pending sync entry, and related writes. Renderer `syncService` separately pushes supported rows, pulls remote updates, and can upload or restore a SQLite snapshot. Map brush layers, cached sessions, and AI Chat use renderer storage. See [Database](Database.md) and [Data and sync](modules/DATA_AND_SYNC.md).
 
 ## Rendering and domain modules

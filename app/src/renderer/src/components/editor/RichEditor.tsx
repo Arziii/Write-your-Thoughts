@@ -24,6 +24,7 @@ import {
   type RecoverableChapterDraft,
 } from '../../hooks/useEditorSave'
 import EditorToolbar from './EditorToolbar'
+import ChapterTitleField from './ChapterTitleField'
 import EditorContextMenu from './EditorContextMenu'
 import EditorSelectionBubble from './EditorSelectionBubble'
 import EditorShortcutsModal from './EditorShortcutsModal'
@@ -476,8 +477,8 @@ export default function RichEditor({ chapterId, initialContent, onContentChange,
     }
   }, [editor, chapterId, user])
 
-  const commitChapterTitle = async () => {
-    const trimmed = chapterTitle.trim()
+  const commitChapterTitle = async (value: string) => {
+    const trimmed = value.trim()
     const currentTitle = activeChapter?.title ?? ''
     if (!trimmed) {
       setChapterTitle(currentTitle)
@@ -694,26 +695,12 @@ export default function RichEditor({ chapterId, initialContent, onContentChange,
           <span className="theme-page-corners" aria-hidden="true" />
           {/* Inline Editable Chapter Masthead */}
           <div className="studio-chapter-masthead mb-6 border-b border-[hsl(var(--studio-edge)/0.65)] pb-4">
-            <input
-              id="editor-chapter-title"
-              type="text"
+            <ChapterTitleField
               value={chapterTitle}
-              onChange={(e) => setChapterTitle(e.target.value)}
-              onBlur={commitChapterTitle}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  void commitChapterTitle()
-                  editor?.commands.focus('start')
-                } else if (e.key === 'Escape') {
-                  setChapterTitle(activeChapter?.title ?? '')
-                  ;(e.target as HTMLInputElement).blur()
-                }
-              }}
-              placeholder="Untitled Chapter"
-              aria-label="Chapter title"
-              style={{ fontFamily: 'var(--theme-font-heading)' }}
-              className="w-full bg-transparent text-2xl font-bold leading-tight text-surface-50 placeholder-surface-500 outline-none focus-visible:rounded focus-visible:ring-1 focus-visible:ring-[hsl(var(--brand-green))] md:text-3xl"
+              onChange={setChapterTitle}
+              onCommit={value => { void commitChapterTitle(value) }}
+              onCancel={() => setChapterTitle(activeChapter?.title ?? '')}
+              onEnter={() => editor?.commands.focus('start')}
             />
             <span className="theme-chapter-ornament" aria-hidden="true" />
           </div>

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { Minus, Square, X, PanelLeft, Search, Wifi, WifiOff } from 'lucide-react'
+import { Minus, Square, X, PanelLeft, Search, Wifi, WifiOff, HelpCircle } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { cn } from '../../utils'
@@ -17,7 +17,7 @@ function subscribeToNetwork(onChange: () => void) {
 
 const getNetworkStatus = () => navigator.onLine
 
-export default function TitleBar({ onSearch }: { onSearch?: () => void }) {
+export default function TitleBar({ onSearch, onTutorial, tutorialPaused = false }: { onSearch?: () => void; onTutorial?: () => void; tutorialPaused?: boolean }) {
   const { currentBook, activeChapter, panelState, toggleSidebar } = useWorkspaceStore()
   const location = useLocation()
   const isEditorRoute = location.pathname.startsWith('/book')
@@ -63,12 +63,16 @@ export default function TitleBar({ onSearch }: { onSearch?: () => void }) {
           >
             <Search className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Search or jump…</span>
-            <kbd className="hidden sm:inline rounded border border-[hsl(var(--studio-edge))] px-1 py-0.5 text-[10px] text-surface-400">Ctrl+K</kbd>
+            <kbd className="hidden lg:inline rounded border border-[hsl(var(--studio-edge))] px-1 py-0.5 text-[10px] text-surface-400">Ctrl+K</kbd>
           </button>
         )}
       </div>
 
       <div className="flex h-full items-center justify-end">
+        {onTutorial && <button type="button" id="open-studio-tutorial" onClick={onTutorial} aria-label={tutorialPaused ? 'Resume tutorial' : 'Open tutorial'} aria-keyshortcuts="F1" title={tutorialPaused ? 'Resume tutorial (F1)' : 'Open tutorial (F1)'}
+          className="titlebar-no-drag flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-surface-300 hover:bg-surface-800 hover:text-surface-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500">
+          <HelpCircle aria-hidden="true" className="h-3.5 w-3.5" /><span className="hidden xl:inline">{tutorialPaused ? 'Resume guide' : 'Tutorial'}</span>
+        </button>}
         <span
           role="status"
           title={isOnline ? 'Network connection detected' : 'Edits save locally and sync when you reconnect. Local AI works while its server is running.'}

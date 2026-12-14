@@ -9,7 +9,7 @@ Run from `app/`:
 ```bash
 npm run lint        # ESLint (--max-warnings 0)
 npm run typecheck   # tsc --noEmit && tsc -p tsconfig.node.json --noEmit
-npm test            # node --test tests/smoke.test.mjs (88 tests across 5 suites)
+npm test            # node --test tests/smoke.test.mjs (93 tests across 6 suites)
 npm run build       # electron-vite build
 node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
@@ -18,6 +18,13 @@ node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, 
 
 - Cross-checked requirements against the Windows release scope, current SVG/CPU Canvas 2D map implementation and map file limits. CPU/RAM suggestions are explicitly provisional, not tested hardware minimums or an FPS guarantee.
 - This documentation update adds no hardware benchmark evidence. Laptop classes, GPU/driver coverage, cold-open/export timing and extended memory tests remain unqualified; follow [System requirements](SYSTEM_REQUIREMENTS.md) when reporting results.
+
+## 2026-12-09 — Chapter title wrapping and in-app tutorial
+
+- Added [tutorial-title.test.mjs](../app/tests/tutorial-title.test.mjs): five regressions cover the wrapping title control, pasted line breaks, one Enter commit, Escape without a blur commit, IME composition, versioned per-profile progress, invalid/unavailable storage, pause/resume/skip/finish/replay/account changes, and rendering all eight steps with book requirements. Hook dependencies and the modal boundary are controlled; these tests do not measure browser layout or screen-reader behavior.
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**93 passed, 6 suites, 0 failed/skipped**) and `npm.cmd run build` exited **0**. Existing Browserslist freshness, Harper browser-externalization and mixed static/dynamic import warnings remain. No dependencies, schema or IPC contracts changed.
+- Live Windows Electron checks used the built renderer, an isolated disposable `userData`/session profile and the bundled synthetic Oakhaven sample. Verified the complete title at 1402 px and 1022 px window widths with Comments inspector open, auto-height for an unbroken title, Enter save, Escape restoring the saved name, and persisted title after restart. AI remained off; no credentials or hosted requests were used.
+- Verified the optional library invitation, Next/direct-step navigation, disabled story links with no open book, Escape pause, F1 resume at the same step, the Local Backups screen link, step persistence across app restart, Finish, Skip, replay through **Ctrl+K → Open Tutorial**, and suppression of Ctrl+K dialog stacking. This is a source-build UI check, not installer qualification or a full assistive-technology/theme matrix.
 
 ## 2026-12-09 — First-Session Workflow, Accessible Story Web & Windows 1.0.0 Qualification (`PA-001` / `PA-006` / `PA-007`)
 

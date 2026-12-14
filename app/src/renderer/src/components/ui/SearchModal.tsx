@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Archive, ArrowUpRight, BookOpen, Command, Download,
   Focus, Home, MessageSquare,
-  Moon, Search, Settings, Sun, X
+  Moon, Search, Settings, Sun, X, HelpCircle
 } from 'lucide-react'
 import {
   ChapterGlyph,
@@ -60,9 +60,10 @@ interface QuickEntry {
 interface SearchModalProps {
   book?: Pick<Book, 'id' | 'title'> | null
   onClose: () => void
+  onTutorial?: () => void
 }
 
-export default function SearchModal({ book, onClose }: SearchModalProps) {
+export default function SearchModal({ book, onClose, onTutorial }: SearchModalProps) {
   const {
     books, currentBook, chapters, characters, locations, organizations,
     worldRules, codex, wiki, notes, openTab, focusMode, setFocusMode
@@ -327,11 +328,12 @@ export default function SearchModal({ book, onClose }: SearchModalProps) {
       }
     )
 
+    if (onTutorial) entries.push({ key: 'action-tutorial', category: 'Action', title: 'Open Tutorial', subtitle: 'Learn the studio, resume or replay the guide', Icon: HelpCircle, run: onTutorial })
     return entries
   }, [
     aiEnabled, books, chapters, characters, codex, currentBook, focusMode, locations,
     navigate, notes, openBookTab, organizations, setFocusMode, setSettings,
-    settings, user, wiki, worldRules,
+    settings, user, wiki, worldRules, onTutorial,
   ])
 
   const filteredQuick = useMemo(() => {
