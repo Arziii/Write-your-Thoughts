@@ -452,6 +452,12 @@ export async function prepareImportFiles(
     depth = 0
   ) => {
     await context.checkpoint()
+    if (fileName.toLowerCase().trim().endsWith('.wyt')) {
+      warnings.push(
+        `"${sourcePath}" is a Write Your Thoughts workspace backup (.wyt). Restore it from Settings → Local Backups → Restore from Archive (.wyt).`
+      )
+      return
+    }
     const fmt = getImportFormat(fileName)
     if (!fmt) {
       warnings.push(`Skipped unsupported file "${sourcePath}".`)
@@ -472,6 +478,12 @@ export async function prepareImportFiles(
       }
       try {
         const entries = await readZipEntries(bytes, context)
+        if (entries.some((entry) => entry.path === 'database/write-your-thoughts.db')) {
+          warnings.push(
+            `"${sourcePath}" is a Write Your Thoughts workspace backup (.wyt). Restore it from Settings → Local Backups → Restore from Archive (.wyt).`
+          )
+          return
+        }
         for (const entry of entries) {
           if (entry.warning) {
             warnings.push(`${entry.path}: ${entry.warning}`)

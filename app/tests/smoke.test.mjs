@@ -2499,6 +2499,234 @@ describe('BETA Smoke Suite', () => {
     assert.equal(dbMod.dbGet("SELECT title FROM books WHERE id = 'b-old'")?.title, 'Original Live Book')
   })
 
+  it('reconciles .wyt archive ownership across Cloud -> Local, mixed DB -> Local, Local -> Cloud, same-account isolation, and rollback', async () => {
+    const mapUuid = '33333333-3333-4333-8333-333333333333'
+    const mapUuid2 = '44444444-4444-4444-8444-444444444444'
+    const pngStub = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
+
+    const registerWorkspaceHandlers = () => {
+      const handlers = new Map()
+      const fakeIpc = { handle: (ch, fn) => handlers.set(ch, fn) }
+      booksIpcMod.registerBookHandlers(fakeIpc)
+      chaptersIpcMod.registerChapterHandlers(fakeIpc)
+      databaseIpcMod.registerDatabaseHandlers(fakeIpc)
+      return (ch, ...args) => handlers.get(ch)({}, ...args)
+    }
+
+    // 1. Cloud -> Local (both legacy without exportedByUserId and new with exportedByUserId)
+    const dirCloud = join(tmpRoot, 'ud-arch-cloud-src')
+    activeUserData = dirCloud
+    await dbMod.initDatabase()
+    let db = dbMod.getDb()
+    db.run("INSERT INTO users (id, email, display_name) VALUES ('cloud-uuid-1', 'cloud@example.com', 'Cloud Author')")
+    db.run("INSERT INTO settings (id, user_id, theme) VALUES ('set-c1', 'cloud-uuid-1', 'dark')")
+    db.run("INSERT INTO books (id, user_id, title, synced, cloud_id) VALUES ('b-active', 'cloud-uuid-1', 'Cloud Novel', 1, 'cb-1')")
+    db.run("INSERT INTO books (id, user_id, title, deleted_at, synced, cloud_id) VALUES ('b-trash', 'cloud-uuid-1', 'Trashed Novel', '2026-12-01T00:00:00Z', 1, 'cb-2')")
+    db.run("INSERT INTO chapters (id, book_id, title, content, word_count, chapter_order, synced, cloud_id) VALUES ('ch-1', 'b-active', 'Chapter 1', '<p>Hello</p>', 1, 0, 1, 'cc-1')")
+    db.run("INSERT INTO characters (id, book_id, name) VALUES ('char-1', 'b-active', 'Aria')")
+    db.run("INSERT INTO locations (id, book_id, name) VALUES ('loc-1', 'b-active', 'Harbor')")
+    db.run("INSERT INTO notes (id, book_id, title, content) VALUES ('note-1', 'b-active', 'Outline', '<p>Beat</p>')")
+    db.run("INSERT INTO chapter_versions (id, chapter_id, user_id, content, word_count) VALUES ('cv-1', 'ch-1', 'cloud-uuid-1', '<p>V1</p>', 1)")
+    db.run("INSERT INTO workspace_state (id, user_id, current_book_id, current_chapter_id) VALUES ('ws-1', 'cloud-uuid-1', 'b-active', 'ch-1')")
+    db.run("INSERT INTO sync_queue (id, entity_type, entity_id, operation, status) VALUES ('sq-1', 'book', 'b-active', 'update', 'pending')")
+    dbMod.saveDb()
+    mkdirSync(join(dirCloud, 'map-data'), { recursive: true })
+    mkdirSync(join(dirCloud, 'map-images'), { recursive: true })
+    writeFileSync(join(dirCloud, 'map-data', `${mapUuid}.json`), '[{"id":"land-c"}]', 'utf8')
+    writeFileSync(join(dirCloud, 'map-images', mapUuid), pngStub)
+
+    const legacyEntries = archiveMod.buildWorkspaceArchiveEntries().entries
+    const legacyManifest = JSON.parse(legacyEntries.find((e) => e.name === 'manifest.json').data.toString('utf8'))
+    assert.equal(legacyManifest.exportedByUserId, undefined)
+    const legacyZip = archiveMod.buildZipBuffer(legacyEntries)
+
+    const taggedEntries = archiveMod.buildWorkspaceArchiveEntries({ exportedByUserId: 'cloud-uuid-1' }).entries
+    const taggedManifest = JSON.parse(taggedEntries.find((e) => e.name === 'manifest.json').data.toString('utf8'))
+    assert.equal(taggedManifest.exportedByUserId, 'cloud-uuid-1')
+    const taggedZip = archiveMod.buildZipBuffer(taggedEntries)
+
+    for (const [idx, zipBytes] of [legacyZip, taggedZip].entries()) {
+      const dirLocal = join(tmpRoot, `ud-arch-local-${idx}`)
+      activeUserData = dirLocal
+      await dbMod.initDatabase()
+      const invoke = registerWorkspaceHandlers()
+
+      const res = await archiveMod.restoreWorkspaceArchiveFromBuffer(zipBytes, {
+        targetUser: { id: 'local-guest', email: 'local@device', displayName: 'Local Writer' },
+      })
+      assert.equal(res.restoredBooks, 1)
+      assert.equal(res.reassignedBooks, 2)
+      assert.equal(res.restoredMapData, 1)
+      assert.equal(res.restoredMapImages, 1)
+
+      const activeBooks = await invoke('books:getAll', 'local-guest')
+      assert.deepEqual(activeBooks.map((b) => b.id), ['b-active'])
+      assert.equal(activeBooks[0].synced, 0)
+      assert.equal(activeBooks[0].cloud_id, null)
+
+      const deletedBooks = await invoke('books:getDeleted', 'local-guest')
+      assert.deepEqual(deletedBooks.map((b) => b.id), ['b-trash'])
+
+      const chapters = await invoke('chapters:getByBook', 'b-active')
+      assert.equal(chapters.length, 1)
+      assert.equal(chapters[0].synced, 0)
+      assert.equal(chapters[0].cloud_id, null)
+
+      assert.equal(dbMod.dbGet("SELECT name FROM characters WHERE id = 'char-1'")?.name, 'Aria')
+      assert.equal(dbMod.dbGet("SELECT name FROM locations WHERE id = 'loc-1'")?.name, 'Harbor')
+      assert.equal(dbMod.dbGet("SELECT title FROM notes WHERE id = 'note-1'")?.title, 'Outline')
+      assert.equal(dbMod.dbGet("SELECT user_id FROM chapter_versions WHERE id = 'cv-1'")?.user_id, 'local-guest')
+      assert.equal(dbMod.dbGet("SELECT theme FROM settings WHERE user_id = 'local-guest'")?.theme, 'dark')
+      assert.equal(
+        dbMod.dbGet("SELECT current_book_id FROM workspace_state WHERE user_id = 'local-guest'")?.current_book_id,
+        'b-active'
+      )
+      assert.equal(dbMod.dbAll('SELECT id FROM sync_queue').length, 0)
+      assert.deepEqual(
+        dbMod.dbAll('SELECT id FROM users').map((u) => u.id),
+        ['local-guest']
+      )
+      assert.equal(readFileSync(join(dirLocal, 'map-data', `${mapUuid}.json`), 'utf8'), '[{"id":"land-c"}]')
+      assert.deepEqual(readFileSync(join(dirLocal, 'map-images', mapUuid)), pngStub)
+    }
+
+    // 2. Mixed DB (cloud + existing local book) -> Local .wyt restore
+    const dirMixed = join(tmpRoot, 'ud-arch-mixed')
+    activeUserData = dirMixed
+    await dbMod.initDatabase()
+    db = dbMod.getDb()
+    db.run("INSERT INTO users (id, email) VALUES ('cloud-uuid-2', 'c2@example.com')")
+    db.run("INSERT INTO users (id, email) VALUES ('local-guest', 'local@device')")
+    db.run("INSERT INTO books (id, user_id, title) VALUES ('b-cloud-mix', 'cloud-uuid-2', 'Cloud Mix')")
+    db.run("INSERT INTO books (id, user_id, title) VALUES ('b-local-mix', 'local-guest', 'Local Mix')")
+    dbMod.saveDb()
+    const mixedZip = archiveMod.buildZipBuffer(
+      archiveMod.buildWorkspaceArchiveEntries({ exportedByUserId: 'cloud-uuid-2' }).entries
+    )
+
+    activeUserData = join(tmpRoot, 'ud-arch-mixed-dest')
+    await dbMod.initDatabase()
+    const invokeMixed = registerWorkspaceHandlers()
+    const mixedRes = await archiveMod.restoreWorkspaceArchiveFromBuffer(mixedZip, {
+      targetUser: { id: 'local-guest', email: 'local@device', displayName: 'Local Writer' },
+    })
+    assert.equal(mixedRes.reassignedBooks, 1)
+    assert.equal(mixedRes.restoredBooks, 2)
+    const mixedBooks = await invokeMixed('books:getAll', 'local-guest')
+    assert.deepEqual(mixedBooks.map((b) => b.id).sort(), ['b-cloud-mix', 'b-local-mix'])
+    assert.deepEqual(
+      dbMod.dbAll('SELECT id FROM users').map((u) => u.id),
+      ['local-guest']
+    )
+
+    // 3. Local -> Cloud .wyt restore
+    const dirGuestSrc = join(tmpRoot, 'ud-arch-guest-src')
+    activeUserData = dirGuestSrc
+    await dbMod.initDatabase()
+    db = dbMod.getDb()
+    db.run("INSERT INTO users (id, email, display_name) VALUES ('local-guest', 'local@device', 'Local Writer')")
+    db.run("INSERT INTO settings (id, user_id, theme) VALUES ('set-g1', 'local-guest', 'dark')")
+    db.run("INSERT INTO books (id, user_id, title) VALUES ('b-guest', 'local-guest', 'Guest Manuscript')")
+    db.run("INSERT INTO chapters (id, book_id, title) VALUES ('ch-g1', 'b-guest', 'Prologue')")
+    db.run("INSERT INTO chapter_versions (id, chapter_id, user_id, content) VALUES ('cv-g1', 'ch-g1', 'local-guest', '<p>Draft</p>')")
+    db.run("INSERT INTO workspace_state (id, user_id, current_book_id) VALUES ('ws-g1', 'local-guest', 'b-guest')")
+    db.run("INSERT INTO sync_queue (id, entity_type, entity_id, operation, status) VALUES ('sq-g1', 'book', 'b-guest', 'create', 'pending')")
+    dbMod.saveDb()
+    const guestZip = archiveMod.buildZipBuffer(
+      archiveMod.buildWorkspaceArchiveEntries({ exportedByUserId: 'local-guest' }).entries
+    )
+
+    activeUserData = join(tmpRoot, 'ud-arch-cloud-dest')
+    await dbMod.initDatabase()
+    const invokeCloudDest = registerWorkspaceHandlers()
+    const cloudDestRes = await archiveMod.restoreWorkspaceArchiveFromBuffer(guestZip, {
+      targetUser: { id: 'cloud-target-1', email: 'writer@example.com', displayName: 'Cloud Writer' },
+    })
+    assert.equal(cloudDestRes.restoredBooks, 1)
+    assert.equal(cloudDestRes.reassignedBooks, 1)
+    const cloudDestBooks = await invokeCloudDest('books:getAll', 'cloud-target-1')
+    assert.deepEqual(cloudDestBooks.map((b) => b.id), ['b-guest'])
+    assert.equal(dbMod.dbGet("SELECT user_id FROM chapter_versions WHERE id = 'cv-g1'")?.user_id, 'cloud-target-1')
+    assert.equal(dbMod.dbGet("SELECT theme FROM settings WHERE user_id = 'cloud-target-1'")?.theme, 'dark')
+    assert.equal(
+      dbMod.dbGet("SELECT current_book_id FROM workspace_state WHERE user_id = 'cloud-target-1'")?.current_book_id,
+      'b-guest'
+    )
+    assert.equal(dbMod.dbAll('SELECT id FROM sync_queue').length, 0)
+    assert.equal(await invokeCloudDest('database:canAutoBackup', 'cloud-target-1'), true)
+
+    // 4. Same-account Cloud restore with separate local-guest book preserves isolation
+    const dirSame = join(tmpRoot, 'ud-arch-same-src')
+    activeUserData = dirSame
+    await dbMod.initDatabase()
+    db = dbMod.getDb()
+    db.run("INSERT INTO users (id, email) VALUES ('cloud-same', 'same@example.com')")
+    db.run("INSERT INTO users (id, email) VALUES ('local-guest', 'local@device')")
+    db.run("INSERT INTO books (id, user_id, title) VALUES ('b-mine', 'cloud-same', 'Cloud Owned')")
+    db.run("INSERT INTO books (id, user_id, title) VALUES ('b-separate-guest', 'local-guest', 'Separate Guest')")
+    dbMod.saveDb()
+    const sameZip = archiveMod.buildZipBuffer(
+      archiveMod.buildWorkspaceArchiveEntries({ exportedByUserId: 'cloud-same' }).entries
+    )
+
+    activeUserData = join(tmpRoot, 'ud-arch-same-dest')
+    await dbMod.initDatabase()
+    const invokeSame = registerWorkspaceHandlers()
+    const sameRes = await archiveMod.restoreWorkspaceArchiveFromBuffer(sameZip, {
+      targetUser: { id: 'cloud-same', email: 'same@example.com' },
+    })
+    assert.equal(sameRes.reassignedBooks, 0)
+    assert.equal(sameRes.restoredBooks, 1)
+    assert.deepEqual(
+      (await invokeSame('books:getAll', 'cloud-same')).map((b) => b.id),
+      ['b-mine']
+    )
+    assert.equal(dbMod.dbGet("SELECT user_id FROM books WHERE id = 'b-separate-guest'")?.user_id, 'local-guest')
+
+    // 5. Atomic rollback when sidecar write fails after DB replacement + ownership reconciliation
+    const dirRbSrc = join(tmpRoot, 'ud-arch-rb-src')
+    activeUserData = dirRbSrc
+    await dbMod.initDatabase()
+    db = dbMod.getDb()
+    db.run("INSERT INTO users (id, email) VALUES ('cloud-uuid-rb', 'rb@example.com')")
+    db.run("INSERT INTO books (id, user_id, title) VALUES ('b-cloud-rb', 'cloud-uuid-rb', 'Cloud Rollback Book')")
+    dbMod.saveDb()
+    mkdirSync(join(dirRbSrc, 'map-data'), { recursive: true })
+    writeFileSync(join(dirRbSrc, 'map-data', `${mapUuid}.json`), '[{"id":"new-a"}]', 'utf8')
+    writeFileSync(join(dirRbSrc, 'map-data', `${mapUuid2}.json`), '[{"id":"new-b"}]', 'utf8')
+    const rbZip = archiveMod.buildZipBuffer(
+      archiveMod.buildWorkspaceArchiveEntries({ exportedByUserId: 'cloud-uuid-rb' }).entries
+    )
+
+    const dirRbLive = join(tmpRoot, 'ud-arch-rb-live')
+    activeUserData = dirRbLive
+    await dbMod.initDatabase()
+    db = dbMod.getDb()
+    db.run("INSERT INTO users (id, email) VALUES ('local-guest', 'local@device')")
+    db.run("INSERT INTO books (id, user_id, title) VALUES ('b-live-local', 'local-guest', 'Live Local Book')")
+    dbMod.saveDb()
+    mkdirSync(join(dirRbLive, 'map-data'), { recursive: true })
+    writeFileSync(join(dirRbLive, 'map-data', `${mapUuid}.json`), '[{"id":"old-a"}]', 'utf8')
+
+    let sidecarWrites = 0
+    await assert.rejects(
+      () =>
+        archiveMod.restoreWorkspaceArchiveFromBuffer(rbZip, {
+          targetUser: { id: 'local-guest', email: 'local@device' },
+          writeSidecarFile: (targetPath, data) => {
+            sidecarWrites += 1
+            if (sidecarWrites === 2) throw new Error('Simulated ENOSPC after reconciliation')
+            writeFileSync(targetPath, data)
+          },
+        }),
+      /ENOSPC/
+    )
+    assert.equal(dbMod.dbGet("SELECT title FROM books WHERE id = 'b-live-local'")?.title, 'Live Local Book')
+    assert.equal(dbMod.dbGet("SELECT title FROM books WHERE id = 'b-cloud-rb'"), undefined)
+    assert.equal(readFileSync(join(dirRbLive, 'map-data', `${mapUuid}.json`), 'utf8'), '[{"id":"old-a"}]')
+    assert.equal(existsSync(join(dirRbLive, 'map-data', `${mapUuid2}.json`)), false)
+  })
+
   it('recovers newer crash-recovery drafts bound to account/book, clears stale drafts, and wires UI restore (AUD-008)', () => {
     const store = new Map()
     const storage = {

@@ -54,8 +54,8 @@ export function setupBrowserApiMock() {
 
       if (prop === 'archive') {
         return {
-          exportWorkspace: async () => ({ success: false }),
-          importWorkspace: async () => ({ success: false }),
+          exportWorkspace: async (_options?: { exportedByUserId?: string }) => ({ success: false }),
+          importWorkspace: async (_options?: { targetUser?: { id: string } }) => ({ success: false }),
         }
       }
 

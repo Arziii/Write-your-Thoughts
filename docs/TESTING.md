@@ -9,11 +9,17 @@ Run from `app/`:
 ```bash
 npm run lint        # ESLint (--max-warnings 0)
 npm run typecheck   # tsc --noEmit && tsc -p tsconfig.node.json --noEmit
-npm test            # node --test tests/smoke.test.mjs (99 tests across 9 suites)
+npm test            # node --test tests/smoke.test.mjs (101 tests across 9 suites)
 npm run build       # electron-vite build
 node scripts/benchmark-map-studio.mjs --verify-gpu  # Map Studio frame/latency/GPU parity check
 node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
+
+## 2026-12-14 — Cross-profile `.wyt` workspace archive restore & importer guidance
+
+- Added regression checks in [smoke.test.mjs](../app/tests/smoke.test.mjs) covering Cloud → Local (legacy and `exportedByUserId`-tagged archives, active + Recycle Bin books, chapters, Story Bible records, `chapter_versions`, `settings`, `workspace_state`, `sync_queue` cleanup, and foreign `users` removal), mixed DB → Local, Local → Cloud (including `database:canAutoBackup`), same-account isolation, and atomic rollback after ownership reconciliation.
+- Added `.wyt` and renamed `.zip` workspace-archive guidance tests in [import-safety.test.mjs](../app/tests/import-safety.test.mjs).
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**101 passed, 9 suites, 0 failed/skipped**), and `npm.cmd run build` all exited **0** on Windows (`win32`). Note: Electron native file-dialog IPC and live UI reload were verified by unit/integration tests and typecheck/build rather than an interactive GUI click-through.
 
 ## 2026-12-14 — Map Studio Hybrid CPU + Worker + WebGL2 Renderer
 

@@ -11,7 +11,7 @@ import {
   Package, ShieldAlert, Terminal, HardDrive, SpellCheck2, Camera,
   Image as ImageIcon, Trash2, Upload, RotateCcw, BookOpen
 } from 'lucide-react'
-import { LOCAL_GUEST_USER_ID } from '../../../../shared/localMode'
+import { LOCAL_GUEST_EMAIL, LOCAL_GUEST_USER_ID } from '../../../../shared/localMode'
 import ExportModal from '../../components/export/ExportModal'
 import Modal from '../../components/ui/Modal'
 import { authService } from '../../services/authService'
@@ -1210,7 +1210,9 @@ export default function SettingsPage() {
                       onClick={async () => {
                         setIsExportingArchive(true)
                         try {
-                          const res = await window.api.archive.exportWorkspace()
+                          const res = await window.api.archive.exportWorkspace({
+                            exportedByUserId: user?.id,
+                          })
                           if (res.canceled) return
                           if (res.success) {
                             addToast(
@@ -1694,15 +1696,38 @@ export default function SettingsPage() {
         onConfirm={async () => {
           setIsImportingArchive(true)
           try {
-            const res = await window.api.archive.importWorkspace()
+            const targetUser = user?.id
+              ? {
+                  id: user.id,
+                  email: user.email ?? localUser?.email ?? (isGuest ? LOCAL_GUEST_EMAIL : null),
+                  username: localUser?.username ?? null,
+                  displayName:
+                    localUser?.display_name ??
+                    (typeof user.user_metadata?.display_name === 'string'
+                      ? user.user_metadata.display_name
+                      : null),
+                  avatarUrl:
+                    localUser?.avatar_url ??
+                    (typeof user.user_metadata?.avatar_url === 'string'
+                      ? user.user_metadata.avatar_url
+                      : null),
+                }
+              : undefined
+            const res = await window.api.archive.importWorkspace({ targetUser })
             setConfirmRestoreArchive(false)
             if (res.canceled) return
             if (res.success) {
+              const bookCount = res.restoredBooks ?? 0
+              const mapCount = res.restoredMapData ?? 0
+              const imgCount = res.restoredMapImages ?? 0
               addToast(
-                `Workspace restored (${res.restoredMapData ?? 0} maps, ${res.restoredMapImages ?? 0} map images). Reloading…`,
+                `Workspace restored (${bookCount} ${bookCount === 1 ? 'book' : 'books'}, ${mapCount} maps, ${imgCount} map images). Reloading…`,
                 'success'
               )
-              setTimeout(() => window.location.reload(), 1200)
+              setTimeout(() => {
+                window.location.hash = '#/'
+                window.location.reload()
+              }, 1200)
             } else {
               addToast('Archive restore failed.', 'error')
             }

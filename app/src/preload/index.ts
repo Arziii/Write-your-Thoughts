@@ -109,20 +109,30 @@ const api = {
 
   // Portable Workspace Archive
   archive: {
-    exportWorkspace: (): Promise<{
+    exportWorkspace: (options?: { exportedByUserId?: string }): Promise<{
       success: boolean
       canceled?: boolean
       filePath?: string
       bytes?: number
       mapDataCount?: number
       mapImageCount?: number
-    }> => ipcRenderer.invoke('archive:exportWorkspace'),
-    importWorkspace: (): Promise<{
+    }> => ipcRenderer.invoke('archive:exportWorkspace', options),
+    importWorkspace: (options?: {
+      targetUser?: {
+        id: string
+        email?: string | null
+        username?: string | null
+        displayName?: string | null
+        avatarUrl?: string | null
+      }
+    }): Promise<{
       success: boolean
       canceled?: boolean
+      restoredBooks?: number
+      reassignedBooks?: number
       restoredMapData?: number
       restoredMapImages?: number
-    }> => ipcRenderer.invoke('archive:importWorkspace'),
+    }> => ipcRenderer.invoke('archive:importWorkspace', options),
   },
 
   // Auth

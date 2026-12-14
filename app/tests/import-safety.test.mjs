@@ -294,4 +294,18 @@ describe('Bounded and cancellable document import', () => {
       delete harness.workspace.currentBook
     }
   })
+
+  it('guides users to Settings -> Local Backups when a .wyt workspace archive is dropped into document import', async () => {
+    const wytBatch = await mod.prepareImportFiles([new File(['stub'], 'backup.wyt')], { smartSplit: false })
+    assert.equal(wytBatch.candidates.length, 0)
+    assert.match(wytBatch.warnings.join(' '), /Settings → Local Backups/)
+
+    const renamedZip = zip([
+      { name: 'manifest.json', data: '{"format":"wyt-workspace-archive"}' },
+      { name: 'database/write-your-thoughts.db', data: 'SQLite format 3\0' },
+    ])
+    const zipBatch = await mod.prepareImportFiles([new File([renamedZip], 'backup.zip')], { smartSplit: false })
+    assert.equal(zipBatch.candidates.length, 0)
+    assert.match(zipBatch.warnings.join(' '), /Settings → Local Backups/)
+  })
 })

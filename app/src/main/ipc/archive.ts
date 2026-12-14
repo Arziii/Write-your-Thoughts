@@ -1,8 +1,12 @@
 import { app, dialog, type IpcMain } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import {
+  dbAll,
+  dbGet,
+  dbTransaction,
   exportSanitizedDbBuffer,
   getDbPath,
   initDatabase,
@@ -11,6 +15,7 @@ import {
   saveDb,
   validateSqliteBufferIntegrity,
 } from '../database/init'
+import { LOCAL_GUEST_EMAIL, LOCAL_GUEST_USER_ID } from '../../shared/localMode'
 
 const MAX_ZIP_ENTRIES = 2000
 const MAX_ZIP_ENTRY_BYTES = 64 * 1024 * 1024 // 64 MiB per entry
@@ -242,7 +247,19 @@ function writeAtomic(targetPath: string, data: Buffer | string): void {
   }
 }
 
-export function buildWorkspaceArchiveEntries(): {
+export interface ArchiveExportOptions {
+  exportedByUserId?: string | null
+}
+
+export interface ArchiveTargetUser {
+  id: string
+  email?: string | null
+  username?: string | null
+  displayName?: string | null
+  avatarUrl?: string | null
+}
+
+export function buildWorkspaceArchiveEntries(options?: ArchiveExportOptions): {
   entries: ZipArchiveEntry[]
   mapDataCount: number
   mapImageCount: number
@@ -295,12 +312,20 @@ export function buildWorkspaceArchiveEntries(): {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
   }
 
-  const manifest = {
+  const exportedByUserId =
+    typeof options?.exportedByUserId === 'string' && options.exportedByUserId.trim()
+      ? options.exportedByUserId.trim()
+      : undefined
+
+  const manifest: Record<string, unknown> = {
     format: 'wyt-workspace-archive',
     version: 1,
     appVersion: app.getVersion(),
     exportedAt: new Date().toISOString(),
     counts: { mapDataFiles: mapDataCount, mapImageFiles: mapImageCount },
+  }
+  if (exportedByUserId) {
+    manifest.exportedByUserId = exportedByUserId
   }
 
   entries.unshift(
@@ -314,6 +339,179 @@ export function buildWorkspaceArchiveEntries(): {
 export interface RestoreWorkspaceOptions {
   /** Optional override for atomic sidecar writes (used for fault-injection tests). */
   writeSidecarFile?: (targetPath: string, data: Buffer | string) => void
+  /** Active profile receiving the restored archive so books/settings remain visible across Local/Cloud switches. */
+  targetUser?: ArchiveTargetUser
+}
+
+function parseManifestExportedUserId(manifestBytes?: Uint8Array): string | null {
+  if (!manifestBytes) return null
+  try {
+    const parsed = JSON.parse(Buffer.from(manifestBytes).toString('utf8')) as { exportedByUserId?: unknown }
+    return typeof parsed?.exportedByUserId === 'string' && parsed.exportedByUserId.trim()
+      ? parsed.exportedByUserId.trim()
+      : null
+  } catch {
+    return null
+  }
+}
+
+function reconcileRestoredDatabaseOwnership(
+  targetUser: ArchiveTargetUser,
+  preRestoreUser: Record<string, unknown> | undefined,
+  exportedByUserId: string | null
+): { restoredBooks: number; reassignedBooks: number } {
+  const targetId = targetUser.id.trim()
+  const isTargetLocalGuest = targetId === LOCAL_GUEST_USER_ID
+  const now = new Date().toISOString()
+
+  const bookOwners = dbAll(
+    'SELECT DISTINCT user_id FROM books WHERE user_id IS NOT NULL AND user_id != ?',
+    [targetId]
+  )
+    .map((row) => (typeof row.user_id === 'string' ? row.user_id : ''))
+    .filter(Boolean)
+
+  const otherUsers = dbAll('SELECT id FROM users WHERE id != ?', [targetId])
+    .map((row) => (typeof row.id === 'string' ? row.id : ''))
+    .filter(Boolean)
+
+  const targetBookCount = Number(
+    (dbGet('SELECT COUNT(*) AS count FROM books WHERE user_id = ?', [targetId]) as { count?: number } | undefined)
+      ?.count ?? 0
+  )
+
+  let sourceUserIds: string[] = []
+  if (isTargetLocalGuest) {
+    sourceUserIds = Array.from(new Set([...bookOwners, ...otherUsers]))
+  } else if (exportedByUserId && exportedByUserId !== targetId) {
+    if (bookOwners.includes(exportedByUserId)) {
+      sourceUserIds = [exportedByUserId]
+    } else if (targetBookCount === 0 && bookOwners.length > 0) {
+      sourceUserIds = bookOwners
+    } else if (targetBookCount === 0 && otherUsers.includes(exportedByUserId)) {
+      sourceUserIds = [exportedByUserId]
+    }
+  } else if (!exportedByUserId && targetBookCount === 0 && bookOwners.length > 0) {
+    sourceUserIds = bookOwners
+  }
+
+  const preferredSourceId =
+    (exportedByUserId && sourceUserIds.includes(exportedByUserId) ? exportedByUserId : null) ??
+    bookOwners.find((id) => sourceUserIds.includes(id)) ??
+    sourceUserIds[0] ??
+    null
+
+  let reassignedBooks = 0
+  let restoredBooks = 0
+
+  dbTransaction((database) => {
+    const existingTargetUser = dbGet('SELECT id FROM users WHERE id = ?', [targetId])
+    if (!existingTargetUser) {
+      const email =
+        targetUser.email?.trim() ||
+        (typeof preRestoreUser?.email === 'string' && preRestoreUser.email.trim()) ||
+        (isTargetLocalGuest ? LOCAL_GUEST_EMAIL : `${targetId}@local`)
+      const username =
+        targetUser.username ??
+        (typeof preRestoreUser?.username === 'string' ? preRestoreUser.username : null)
+      const displayName =
+        targetUser.displayName ??
+        (typeof preRestoreUser?.display_name === 'string'
+          ? preRestoreUser.display_name
+          : isTargetLocalGuest
+            ? 'Local Writer'
+            : null)
+      const avatarUrl =
+        targetUser.avatarUrl ??
+        (typeof preRestoreUser?.avatar_url === 'string' ? preRestoreUser.avatar_url : null)
+
+      database.run(
+        `INSERT INTO users (id, email, username, display_name, avatar_url, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [targetId, email, username, displayName, avatarUrl, now, now]
+      )
+    }
+
+    if (sourceUserIds.length > 0) {
+      const placeholders = sourceUserIds.map(() => '?').join(', ')
+      const countRow = dbGet(
+        `SELECT COUNT(*) AS count FROM books WHERE user_id IN (${placeholders})`,
+        sourceUserIds
+      ) as { count?: number } | undefined
+      reassignedBooks = Number(countRow?.count ?? 0)
+
+      if (reassignedBooks > 0) {
+        database.run(
+          `UPDATE chapters SET synced = 0, cloud_id = NULL WHERE book_id IN (SELECT id FROM books WHERE user_id IN (${placeholders}))`,
+          sourceUserIds
+        )
+        database.run(
+          `UPDATE books SET user_id = ?, synced = 0, cloud_id = NULL WHERE user_id IN (${placeholders})`,
+          [targetId, ...sourceUserIds]
+        )
+      }
+
+      database.run(
+        `UPDATE chapter_versions SET user_id = ? WHERE user_id IN (${placeholders})`,
+        [targetId, ...sourceUserIds]
+      )
+
+      const targetSettings = dbGet('SELECT id FROM settings WHERE user_id = ? LIMIT 1', [targetId])
+      if (!targetSettings) {
+        const sourceSettings =
+          (preferredSourceId
+            ? dbGet('SELECT id FROM settings WHERE user_id = ? LIMIT 1', [preferredSourceId])
+            : undefined) ??
+          dbGet(`SELECT id FROM settings WHERE user_id IN (${placeholders}) LIMIT 1`, sourceUserIds)
+        if (typeof sourceSettings?.id === 'string') {
+          database.run('UPDATE settings SET user_id = ? WHERE id = ?', [targetId, sourceSettings.id])
+        }
+      }
+      database.run(`DELETE FROM settings WHERE user_id IN (${placeholders})`, sourceUserIds)
+
+      const targetWs = dbGet('SELECT id, current_book_id FROM workspace_state WHERE user_id = ? LIMIT 1', [targetId])
+      const shouldAdoptWorkspaceState =
+        !targetWs || (targetBookCount === 0 && reassignedBooks > 0 && !targetWs.current_book_id)
+      if (shouldAdoptWorkspaceState) {
+        const sourceWs =
+          (preferredSourceId
+            ? dbGet('SELECT id FROM workspace_state WHERE user_id = ? LIMIT 1', [preferredSourceId])
+            : undefined) ??
+          dbGet(`SELECT id FROM workspace_state WHERE user_id IN (${placeholders}) LIMIT 1`, sourceUserIds)
+        if (typeof sourceWs?.id === 'string') {
+          if (typeof targetWs?.id === 'string') {
+            database.run('DELETE FROM workspace_state WHERE id = ?', [targetWs.id])
+          }
+          database.run('UPDATE workspace_state SET user_id = ? WHERE id = ?', [targetId, sourceWs.id])
+        }
+      }
+      database.run(`DELETE FROM workspace_state WHERE user_id IN (${placeholders})`, sourceUserIds)
+
+      database.run('DELETE FROM sync_queue')
+      database.run(`DELETE FROM users WHERE id IN (${placeholders})`, sourceUserIds)
+    }
+
+    const ensuredSettings = dbGet('SELECT id FROM settings WHERE user_id = ? LIMIT 1', [targetId])
+    if (!ensuredSettings) {
+      database.run('INSERT INTO settings (id, user_id, created_at) VALUES (?, ?, ?)', [
+        randomUUID(),
+        targetId,
+        now,
+      ])
+    }
+
+    if (isTargetLocalGuest) {
+      database.run('DELETE FROM sync_queue')
+    }
+
+    const restoredRow = dbGet(
+      'SELECT COUNT(*) AS count FROM books WHERE user_id = ? AND deleted_at IS NULL',
+      [targetId]
+    ) as { count?: number } | undefined
+    restoredBooks = Number(restoredRow?.count ?? 0)
+  })
+
+  return { restoredBooks, reassignedBooks }
 }
 
 const SIDECAR_DIRS = ['map-data', 'map-images', 'themes'] as const
@@ -348,6 +546,8 @@ export async function restoreWorkspaceArchiveFromBuffer(
   archiveBytes: Uint8Array,
   options?: RestoreWorkspaceOptions
 ): Promise<{
+  restoredBooks: number
+  reassignedBooks: number
   restoredMapData: number
   restoredMapImages: number
 }> {
@@ -359,6 +559,19 @@ export async function restoreWorkspaceArchiveFromBuffer(
 
   // Validate full SQLite integrity + core schema BEFORE touching disk or sidecar files
   await validateSqliteBufferIntegrity(dbBytes)
+
+  const exportedByUserId = parseManifestExportedUserId(files.get('manifest.json'))
+  const targetUser = options?.targetUser?.id?.trim()
+    ? { ...options.targetUser, id: options.targetUser.id.trim() }
+    : undefined
+  let preRestoreUser: Record<string, unknown> | undefined
+  if (targetUser) {
+    try {
+      preRestoreUser = dbGet('SELECT * FROM users WHERE id = ?', [targetUser.id])
+    } catch {
+      preRestoreUser = undefined
+    }
+  }
 
   // Validate all map and theme payloads in memory first — reject malformed entries instead of silently dropping them
   const stagedMapData: Array<{ file: string; data: Buffer }> = []
@@ -450,6 +663,20 @@ export async function restoreWorkspaceArchiveFromBuffer(
     preRestoreDbPath = await restoreDbBufferSafely(dbBytes)
     dbReplaced = true
 
+    // 3b. Reconcile restored DB ownership with active target user (if specified)
+    let restoredBooks = 0
+    let reassignedBooks = 0
+    if (targetUser) {
+      const reconciled = reconcileRestoredDatabaseOwnership(targetUser, preRestoreUser, exportedByUserId)
+      restoredBooks = reconciled.restoredBooks
+      reassignedBooks = reconciled.reassignedBooks
+    } else {
+      const countRow = dbGet('SELECT COUNT(*) AS count FROM books WHERE deleted_at IS NULL') as
+        | { count?: number }
+        | undefined
+      restoredBooks = Number(countRow?.count ?? 0)
+    }
+
     // 4. Commit sidecar files into live userData directories
     const themesDir = join(userDataPath, 'themes')
     const themeAssetsDir = join(themesDir, 'assets')
@@ -475,6 +702,8 @@ export async function restoreWorkspaceArchiveFromBuffer(
     }
 
     return {
+      restoredBooks,
+      reassignedBooks,
       restoredMapData: stagedMapData.length,
       restoredMapImages: stagedMapImages.length,
     }
@@ -506,7 +735,7 @@ export async function restoreWorkspaceArchiveFromBuffer(
 }
 
 export function registerArchiveHandlers(ipcMain: IpcMain): void {
-  ipcMain.handle('archive:exportWorkspace', async () => {
+  ipcMain.handle('archive:exportWorkspace', async (_event, options?: ArchiveExportOptions) => {
     const today = new Date().toISOString().slice(0, 10)
     const { canceled, filePath } = await dialog.showSaveDialog({
       title: 'Export Portable Workspace Backup (.wyt)',
@@ -515,7 +744,11 @@ export function registerArchiveHandlers(ipcMain: IpcMain): void {
     })
     if (canceled || !filePath) return { success: false, canceled: true }
 
-    const { entries, mapDataCount, mapImageCount } = buildWorkspaceArchiveEntries()
+    const exportedByUserId =
+      typeof options?.exportedByUserId === 'string' && options.exportedByUserId.trim()
+        ? options.exportedByUserId.trim()
+        : undefined
+    const { entries, mapDataCount, mapImageCount } = buildWorkspaceArchiveEntries({ exportedByUserId })
     const zipBuffer = buildZipBuffer(entries)
     writeAtomic(filePath, zipBuffer)
     return {
@@ -527,7 +760,7 @@ export function registerArchiveHandlers(ipcMain: IpcMain): void {
     }
   })
 
-  ipcMain.handle('archive:importWorkspace', async () => {
+  ipcMain.handle('archive:importWorkspace', async (_event, options?: { targetUser?: ArchiveTargetUser }) => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
       title: 'Restore Portable Workspace Backup (.wyt)',
       properties: ['openFile'],
@@ -535,8 +768,20 @@ export function registerArchiveHandlers(ipcMain: IpcMain): void {
     })
     if (canceled || !filePaths.length) return { success: false, canceled: true }
 
+    const rawTarget = options?.targetUser
+    const targetUser =
+      rawTarget && typeof rawTarget.id === 'string' && rawTarget.id.trim()
+        ? {
+            id: rawTarget.id.trim(),
+            email: typeof rawTarget.email === 'string' ? rawTarget.email : null,
+            username: typeof rawTarget.username === 'string' ? rawTarget.username : null,
+            displayName: typeof rawTarget.displayName === 'string' ? rawTarget.displayName : null,
+            avatarUrl: typeof rawTarget.avatarUrl === 'string' ? rawTarget.avatarUrl : null,
+          }
+        : undefined
+
     const archiveBytes = readFileSync(filePaths[0])
-    const result = await restoreWorkspaceArchiveFromBuffer(archiveBytes)
+    const result = await restoreWorkspaceArchiveFromBuffer(archiveBytes, { targetUser })
     return { success: true, ...result }
   })
 }
