@@ -111,7 +111,7 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
 
       // Guard against empty fallback data (means AI call failed silently)
       if (!result.vocabulary && !result.personality && !result.mood) {
-        addToast('AI analysis returned no data. Check your API key or try again.', 'error')
+        addToast('AI analysis returned no data. Check your AI provider settings or try again.', 'error')
         return
       }
 

@@ -4,7 +4,7 @@
 
 | Namespace group | Responsibility |
 | --- | --- |
-| `window`, `system`, `auth`, `settings` | Window and deep-link events, local account metadata and settings |
+| `window`, `system`, `auth`, `settings`, `updater` | Window and deep-link events, local account metadata, settings, and GitHub Releases updater (`getState`, `checkForUpdates`, `downloadUpdate`, `quitAndInstall`, `openReleases`, `onStatus`) |
 | `books`, `chapters`, `editor`, `comments`, `search` | Manuscript state, save, versions, search and annotations |
 | `database` | Queue and entity sync helpers, snapshot read and restore |
 | `maps`, `characters`, `locations`, `referencePages`, `entities` | Map metadata and pins, records, rich details and ordering |

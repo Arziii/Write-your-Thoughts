@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Archive, ArrowUpRight, BookOpen, Command, Download,
   Focus, Home, MessageSquare,
-  Moon, Search, Settings, Sun, X, HelpCircle
+  Moon, RefreshCw, Search, Settings, Sun, X, HelpCircle
 } from 'lucide-react'
 import {
   ChapterGlyph,
@@ -315,6 +315,14 @@ export default function SearchModal({ book, onClose, onTutorial }: SearchModalPr
         subtitle: 'Export or restore a complete offline workspace archive',
         Icon: Archive,
         run: () => navigate('/settings', { state: { category: 'backups' } }),
+      },
+      {
+        key: 'action-updates',
+        category: 'Action',
+        title: 'Check for App Updates',
+        subtitle: 'Check GitHub Releases & install updates',
+        Icon: RefreshCw,
+        run: () => navigate('/settings', { state: { category: 'updates' } }),
       },
       {
         key: 'action-settings',

@@ -1,0 +1,131 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.1.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -Raw app/package.json | ConvertFrom-Json
+          $version = $pkg.version
+          $tag = if ("${{ inputs.tag }}") { "${{ inputs.tag }}" } elseif ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v$version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "Building release $tag (package version $version)"
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Lint TypeScript and TSX
+        working-directory: app
+        run: npm run lint
+
+      - name: TypeScript typecheck
+        working-directory: app
+        run: npm run typecheck
+
+      - name: Run offline smoke suite
+        working-directory: app
+        run: npm test
+
+      - name: Build Windows installer and updater metadata
+        working-directory: app
+        run: npm run dist:win
+
+      - name: Prepare release assets and description
+        id: assets
+        shell: pwsh
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $srcExe = "app/dist/Write Your Thoughts Setup $version.exe"
+          $srcBlockmap = "app/dist/Write Your Thoughts Setup $version.exe.blockmap"
+          $latestYml = "app/dist/latest.yml"
+
+          if (-not (Test-Path $srcExe)) { throw "Missing installer: $srcExe" }
+          if (-not (Test-Path $srcBlockmap)) { throw "Missing blockmap: $srcBlockmap" }
+          if (-not (Test-Path $latestYml)) { throw "Missing updater metadata: $latestYml" }
+
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $outExe = "release-assets/Write-Your-Thoughts-Setup-$version.exe"
+          $outBlockmap = "release-assets/Write-Your-Thoughts-Setup-$version.exe.blockmap"
+          Copy-Item $srcExe $outExe -Force
+          Copy-Item $srcBlockmap $outBlockmap -Force
+          Copy-Item $latestYml "release-assets/latest.yml" -Force
+
+          $hash = (Get-FileHash -Path $outExe -Algorithm SHA256).Hash
+          $bytes = (Get-Item $outExe).Length
+          $mb = [Math]::Round($bytes / 1MB, 1)
+
+          $notesPath = "docs/releases/$tag.md"
+          if (Test-Path $notesPath) {
+            $body = Get-Content -Raw $notesPath
+          } else {
+            $body = "Release $tag of Write Your Thoughts (Windows x64 Open Beta)."
+          }
+
+          $checksumBlock = @"
+
+          ## Verification & Checksums
+
+          - **Installer:** ``Write-Your-Thoughts-Setup-$version.exe`` ($mb MB / $bytes bytes)
+          - **SHA-256:** ``$hash``
+          - **Auto-Updater Assets:** ``Write-Your-Thoughts-Setup-$version.exe``, ``Write-Your-Thoughts-Setup-$version.exe.blockmap``, ``latest.yml``
+          "@
+
+          ($body.TrimEnd() + "`n" + $checksumBlock) | Set-Content -Path "release-assets/release-notes.md" -Encoding UTF8
+          "exe=$outExe" >> $env:GITHUB_OUTPUT
+          "blockmap=$outBlockmap" >> $env:GITHUB_OUTPUT
+          "latest=release-assets/latest.yml" >> $env:GITHUB_OUTPUT
+          "notes=release-assets/release-notes.md" >> $env:GITHUB_OUTPUT
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $title = "Write Your Thoughts $tag"
+          $exe = "${{ steps.assets.outputs.exe }}"
+          $blockmap = "${{ steps.assets.outputs.blockmap }}"
+          $latest = "${{ steps.assets.outputs.latest }}"
+          $notes = "${{ steps.assets.outputs.notes }}"
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Updating existing release $tag..."
+            gh release edit $tag --title $title --notes-file $notes
+            gh release upload $tag $exe $blockmap $latest --clobber
+          } else {
+            Write-Host "Creating new release $tag..."
+            gh release create $tag $exe $blockmap $latest --title $title --notes-file $notes --verify-tag
+          }

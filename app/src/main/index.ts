@@ -5,6 +5,7 @@ import { initDatabase, flushSaveDb } from './database/init'
 import { registerIpcHandlers } from './ipc/handlers'
 import { buildRendererCsp, isAllowedExternalUrl } from '../shared/security'
 import electronUpdaterPkg from 'electron-updater'
+import { createAppUpdaterController } from './updater'
 const { autoUpdater } = electronUpdaterPkg
 
 let mainWindow: BrowserWindow | null = null
@@ -218,15 +219,38 @@ app.whenReady().then(async () => {
   // Register IPC handlers
   registerIpcHandlers(ipcMain)
 
+  const updaterController = createAppUpdaterController({
+    autoUpdater,
+    currentVersion: app.getVersion(),
+    isPackaged: app.isPackaged,
+    isDev: is.dev,
+    sendStatus: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('updater:status', status)
+      }
+    },
+    openExternal: (url) => shell.openExternal(url),
+    flushBeforeInstall: () => flushSaveDb(),
+    approveWindowClose: () => {
+      closeApproved = true
+      closeHandlerReady = false
+      if (closeRequest) {
+        clearTimeout(closeRequest)
+        closeRequest = undefined
+      }
+    },
+  })
+
   ipcMain.handle('system:consumePendingDeepLink', () => {
     const url = pendingDeepLink
     pendingDeepLink = null
     return url
   })
-  ipcMain.handle('updater:quitAndInstall', () => {
-    autoUpdater.quitAndInstall()
-    return { success: true }
-  })
+  ipcMain.handle('updater:getState', () => updaterController.getState())
+  ipcMain.handle('updater:checkForUpdates', () => updaterController.checkForUpdates())
+  ipcMain.handle('updater:downloadUpdate', () => updaterController.downloadUpdate())
+  ipcMain.handle('updater:quitAndInstall', () => updaterController.quitAndInstall())
+  ipcMain.handle('updater:openReleases', (_event, url?: string) => updaterController.openReleases(url))
 
   // Window control handlers
   ipcMain.on('window:minimize', () => mainWindow?.minimize())
@@ -276,25 +300,13 @@ app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 
-  // Configure Auto Updater
-  autoUpdater.on('checking-for-update', () => console.log('[AutoUpdater] Checking for update...'))
-  autoUpdater.on('update-available', (info) => {
-    console.log('[AutoUpdater] Update available.')
-    mainWindow?.webContents.send('updater:status', { status: 'available', version: info?.version })
-  })
-  autoUpdater.on('update-not-available', () => console.log('[AutoUpdater] Update not available.'))
-  autoUpdater.on('error', (err) => {
-    console.error('[AutoUpdater] Error:', err)
-    mainWindow?.webContents.send('updater:status', { status: 'error', message: err?.message || 'Update check failed' })
-  })
-  autoUpdater.on('update-downloaded', (info) => {
-    console.log('[AutoUpdater] Update downloaded. Prompting install...')
-    mainWindow?.webContents.send('updater:status', { status: 'downloaded', version: info?.version })
-  })
-
-  // Start the update check if not in development mode
+  // Start a non-blocking update check after launch in packaged builds
   if (!is.dev) {
-    autoUpdater.checkForUpdatesAndNotify()
+    setTimeout(() => {
+      void updaterController.checkForUpdates().catch((err) => {
+        console.error('[AutoUpdater] Startup update check failed:', err)
+      })
+    }, 4000)
   }
 })
 

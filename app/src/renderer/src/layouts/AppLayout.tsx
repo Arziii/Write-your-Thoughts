@@ -7,6 +7,8 @@ import SearchModal from '../components/ui/SearchModal'
 import ResizeHandle from '../components/ui/ResizeHandle'
 import { cn } from '../utils'
 import { useUserStore } from '../stores/userStore'
+import { useUpdaterStore } from '../stores/updaterStore'
+import { useToastStore } from '../stores/toastStore'
 import { useTutorial } from '../hooks/useTutorial'
 import { useOpenBookTab } from '../hooks/useOpenBookTab'
 import StudioTutorial from '../components/tutorial/StudioTutorial'
@@ -40,6 +42,13 @@ export default function AppLayout() {
     : null
   const [paletteOpen, setPaletteOpen] = useState(false)
   const owner = useUserStore(state => state.user?.id)
+  const updateState = useUpdaterStore(state => state.state)
+  const dismissedVersion = useUpdaterStore(state => state.dismissedVersion)
+  const downloadUpdate = useUpdaterStore(state => state.downloadUpdate)
+  const installUpdate = useUpdaterStore(state => state.installUpdate)
+  const openReleases = useUpdaterStore(state => state.openReleases)
+  const dismissUpdateBanner = useUpdaterStore(state => state.dismissBanner)
+  const addToast = useToastStore(state => state.addToast)
   const tutorial = useTutorial(owner)
   const navigate = useNavigate()
   const openBookTab = useOpenBookTab()
@@ -122,6 +131,66 @@ export default function AppLayout() {
     >
       {/* Custom title bar */}
       <TitleBar onSearch={!mapEditorFocused ? () => setPaletteOpen(true) : undefined} onTutorial={owner ? tutorial.start : undefined} tutorialPaused={tutorial.progress.status === 'in-progress'} />
+      {!focusMode && !mapEditorFocused && (updateState.status === 'available' || updateState.status === 'downloaded') && updateState.availableVersion && dismissedVersion !== updateState.availableVersion && (
+        <aside aria-label="App update available" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[hsl(var(--brand-green)/0.3)] bg-[hsl(var(--brand-green-bg)/0.75)] px-5 py-2 text-xs text-surface-100">
+          <p className="min-w-0">
+            {updateState.status === 'downloaded' ? (
+              <>Update <strong className="font-semibold text-[hsl(var(--brand-green))]">v{updateState.availableVersion}</strong> is ready to install.</>
+            ) : (
+              <>A new version (<strong className="font-semibold text-[hsl(var(--brand-green))]">v{updateState.availableVersion}</strong>) is available on GitHub Releases.</>
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            {updateState.status === 'downloaded' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void installUpdate().then((res) => {
+                    if (!res.success && res.error) addToast(res.error, 'error')
+                  })
+                }}
+                className="font-semibold text-[hsl(var(--brand-green))] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+              >
+                Restart &amp; Install
+              </button>
+            ) : updateState.canAutoInstall ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void downloadUpdate().then((res) => {
+                    if (!res.success && res.error) addToast(res.error, 'error')
+                  })
+                }}
+                className="font-semibold text-[hsl(var(--brand-green))] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+              >
+                Download Update
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void openReleases(updateState.downloadUrl || updateState.releaseUrl)}
+                className="font-semibold text-[hsl(var(--brand-green))] underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+              >
+                Download from GitHub
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/settings', { state: { category: 'updates' } })}
+              className="text-surface-300 underline-offset-4 hover:text-surface-100 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+            >
+              Updates in Settings
+            </button>
+            <button
+              type="button"
+              onClick={dismissUpdateBanner}
+              className="text-surface-400 hover:text-surface-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500"
+            >
+              Dismiss
+            </button>
+          </div>
+        </aside>
+      )}
       {owner && workspaceRoot && !tutorial.open && tutorial.progress.status === 'unseen' && (
         <aside aria-label="Getting started" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[hsl(var(--studio-edge))] bg-[hsl(var(--studio-paper))] px-5 py-2 text-sm text-surface-200">
           <p>New to the studio? Learn the writing and worldbuilding basics.</p>

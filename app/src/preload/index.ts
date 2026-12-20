@@ -13,6 +13,7 @@ import type {
 import type { AnalyzedTimelineEvent } from '../shared/timelineAnalysis'
 import type { StudioImageRequest } from '../shared/chatStudio'
 import type { ExportBookOptions, ExportBookResult } from '../shared/publishingExport'
+import type { UpdateState } from '../shared/updater'
 
 const api = {
   studioImages: {
@@ -99,9 +100,13 @@ const api = {
   },
 
   updater: {
-    quitAndInstall: (): Promise<{ success: boolean }> => ipcRenderer.invoke('updater:quitAndInstall'),
-    onStatus: (cb: (payload: { status: string; version?: string; message?: string }) => void) => {
-      const handle = (_event: Electron.IpcRendererEvent, payload: { status: string; version?: string; message?: string }) => cb(payload)
+    getState: (): Promise<UpdateState> => ipcRenderer.invoke('updater:getState'),
+    checkForUpdates: (): Promise<UpdateState> => ipcRenderer.invoke('updater:checkForUpdates'),
+    downloadUpdate: (): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('updater:downloadUpdate'),
+    quitAndInstall: (): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('updater:quitAndInstall'),
+    openReleases: (url?: string): Promise<{ success: boolean; error?: string }> => ipcRenderer.invoke('updater:openReleases', url),
+    onStatus: (cb: (payload: UpdateState) => void) => {
+      const handle = (_event: Electron.IpcRendererEvent, payload: UpdateState) => cb(payload)
       ipcRenderer.on('updater:status', handle)
       return () => ipcRenderer.removeListener('updater:status', handle)
     },

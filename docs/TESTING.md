@@ -9,11 +9,16 @@ Run from `app/`:
 ```bash
 npm run lint        # ESLint (--max-warnings 0)
 npm run typecheck   # tsc --noEmit && tsc -p tsconfig.node.json --noEmit
-npm test            # node --test tests/smoke.test.mjs (101 tests across 9 suites)
+npm test            # node --test tests/smoke.test.mjs (103 tests across 9 suites)
 npm run build       # electron-vite build
 node scripts/benchmark-map-studio.mjs --verify-gpu  # Map Studio frame/latency/GPU parity check
 node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
+
+## 2026-12-20 — Local AI activation & GitHub Releases updater
+
+- Added regressions in [smoke.test.mjs](../app/tests/smoke.test.mjs) verifying `getAIConfigurationError` / `resolveAISettings` for `ollama`, `lmstudio`, and loopback `custom` (including mixed-case/whitespace provider IDs and JSON-string `ai_settings`), `SettingsPage.tsx` auto-save on **Test Connection**, `VoiceIntelligenceTab.tsx` error text, `compareSemver` / `formatReleaseNotes` / `isAllowedGitHubReleaseUrl`, full `createAppUpdaterController` download/install lifecycle (with close-handshake bypass and DB flush), missing `latest.yml` GitHub Releases API fallback, dev `404` handling, and preload/mock/UI wiring.
+- From `app/`, `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**103 passed, 9 suites, 0 failed/skipped**), and `npm.cmd run build` all exited **0** on Windows (`win32`). Live GitHub update installation across two packaged installer versions was not executed against a published release yet.
 
 ## 2026-12-14 — Cross-profile `.wyt` workspace archive restore & importer guidance
 

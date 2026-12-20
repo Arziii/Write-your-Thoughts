@@ -21,6 +21,7 @@ import { startCloudSyncScheduler, syncNow, syncService } from './services/syncSe
 import { isLocalAIProvider } from './services/ai/configuration'
 import { isLocalGuestUser } from '../../shared/localMode'
 import { useThemeStore } from './stores/themeStore'
+import { useUpdaterStore } from './stores/updaterStore'
 import type { User } from '@supabase/supabase-js'
 import type { Book } from './types'
 
@@ -33,6 +34,7 @@ function App() {
 
   useEffect(() => {
     const stopSync = startCloudSyncScheduler()
+    const stopUpdater = useUpdaterStore.getState().init()
     const stopClose = window.api.window.onPrepareClose?.(async () => {
       if (activeAudiobookExports.size) {
         useToastStore.getState().addToast('Audiobook export is running. Wait for it to finish or cancel it first.', 'info')
@@ -46,6 +48,7 @@ function App() {
     })
     return () => {
       stopSync?.()
+      stopUpdater?.()
       stopClose?.()
     }
   }, [])

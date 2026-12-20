@@ -196,8 +196,26 @@ export function setupBrowserApiMock() {
       }
 
       if (prop === 'updater') {
+        const unsupportedState = {
+          status: 'unsupported',
+          currentVersion: 'browser-preview',
+          availableVersion: null,
+          releaseName: null,
+          releaseDate: null,
+          releaseNotes: null,
+          releaseUrl: 'https://github.com/Arziii/Write-your-Thoughts/releases',
+          downloadUrl: null,
+          canAutoInstall: false,
+          checkedAt: null,
+          progress: null,
+          message: 'App updates are only available in the desktop application.',
+        }
         return {
-          quitAndInstall: async () => ({ success: false }),
+          getState: async () => unsupportedState,
+          checkForUpdates: async () => unsupportedState,
+          downloadUpdate: async () => ({ success: false, error: 'App updates are only available in the desktop application.' }),
+          quitAndInstall: async () => ({ success: false, error: 'App updates are only available in the desktop application.' }),
+          openReleases: async () => ({ success: false, error: 'Open GitHub Releases directly from your browser.' }),
           onStatus: () => () => {},
         }
       }

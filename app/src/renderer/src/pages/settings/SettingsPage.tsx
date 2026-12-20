@@ -5,11 +5,13 @@ import { useToastStore } from '../../stores/toastStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useAIPreferencesStore } from '../../stores/aiPreferencesStore'
 import { useGrammarStore, type HarperDialect } from '../../stores/grammarStore'
+import { useUpdaterStore } from '../../stores/updaterStore'
 import {
   Archive, Settings, Key, Palette, Bot, Loader2, ArrowLeft, Download,
   Puzzle, Cloud, UploadCloud, DownloadCloud, User, ChevronDown, Volume2,
   Package, ShieldAlert, Terminal, HardDrive, SpellCheck2, Camera,
-  Image as ImageIcon, Trash2, Upload, RotateCcw, BookOpen
+  Image as ImageIcon, Trash2, Upload, RotateCcw, BookOpen, RefreshCw,
+  ExternalLink, CheckCircle2
 } from 'lucide-react'
 import { LOCAL_GUEST_EMAIL, LOCAL_GUEST_USER_ID } from '../../../../shared/localMode'
 import ExportModal from '../../components/export/ExportModal'
@@ -19,7 +21,7 @@ import { deleteImage, uploadImage } from '../../services/storageService'
 import { getDashboardCover, saveLocalDashboardCover } from '../../services/dashboardBackground'
 import { ProviderSettings, AIProvider, DeletedBook } from '../../types'
 import { ProviderFactory } from '../../services/ai/ProviderFactory'
-import { isLocalAIProvider, resolveAISettings } from '../../services/ai/configuration'
+import { isLocalAIProvider, normalizeProviderSettingsMap, resolveAISettings } from '../../services/ai/configuration'
 import ReadAloudSettings from './ReadAloudSettings'
 import OptionalToolsSettings, { CopyCommand } from './OptionalToolsSettings'
 import AppearanceSettings from './AppearanceSettings'
@@ -36,7 +38,7 @@ export interface PluginInfo {
   enabled: boolean
 }
 
-type SettingsCategory = 'profile' | 'appearance' | 'ai' | 'optional-tools' | 'read-aloud' | 'backups' | 'cloud' | 'export' | 'recycle-bin' | 'plugins'
+type SettingsCategory = 'profile' | 'appearance' | 'ai' | 'optional-tools' | 'read-aloud' | 'backups' | 'cloud' | 'export' | 'recycle-bin' | 'updates' | 'plugins'
 
 const categories: ReadonlyArray<{ id: SettingsCategory; label: string; Icon: typeof User; badge?: string }> = [
   { id: 'profile', label: 'Profile', Icon: User },
@@ -48,6 +50,7 @@ const categories: ReadonlyArray<{ id: SettingsCategory; label: string; Icon: typ
   { id: 'cloud', label: 'Cloud Sync', Icon: Cloud, badge: 'Optional' },
   { id: 'export', label: 'Export Book', Icon: Download },
   { id: 'recycle-bin', label: 'Recycle Bin', Icon: Trash2 },
+  { id: 'updates', label: 'Updates', Icon: RefreshCw },
   { id: 'plugins', label: 'Plugins', Icon: Puzzle, badge: 'Experimental' },
 ]
 
@@ -65,6 +68,11 @@ export default function SettingsPage() {
   const { user, localUser, isGuest, guestBookCount, settings, setSettings, setUser, setLocalUser, setGuestBookCount } = useUserStore()
   const { books } = useWorkspaceStore()
   const { addToast } = useToastStore()
+  const updateState = useUpdaterStore(state => state.state)
+  const checkForAppUpdates = useUpdaterStore(state => state.checkForUpdates)
+  const downloadAppUpdate = useUpdaterStore(state => state.downloadUpdate)
+  const installAppUpdate = useUpdaterStore(state => state.installUpdate)
+  const openAppReleases = useUpdaterStore(state => state.openReleases)
   const avatarInputRef = useRef<HTMLInputElement>(null)
   const backgroundInputRef = useRef<HTMLInputElement>(null)
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false)
@@ -108,7 +116,9 @@ export default function SettingsPage() {
   const [displayName, setDisplayName] = useState(draft?.displayName ?? user?.user_metadata?.display_name ?? '')
   const [aiProvider, setAiProvider] = useState<AIProvider>(draft?.aiProvider ?? (settings?.ai_provider as AIProvider) ?? 'openai')
   const [aiApiKey, setAiApiKey] = useState(settings?.ai_api_key ?? '')
-  const [aiSettingsObj, setAiSettingsObj] = useState<Record<string, ProviderSettings>>(settings?.ai_settings ?? {})
+  const [aiSettingsObj, setAiSettingsObj] = useState<Record<string, ProviderSettings>>(() =>
+    normalizeProviderSettingsMap(settings?.ai_settings)
+  )
   const [aiStylePrompt, setAiStylePrompt] = useState(draft?.aiStylePrompt ?? settings?.ai_style_prompt ?? '')
   const [preserveFormatting, setPreserveFormatting] = useState(draft?.preserveFormatting ?? settings?.preserve_formatting ?? true)
 
@@ -131,7 +141,7 @@ export default function SettingsPage() {
       setTheme(settings.theme ?? 'light')
       setAiProvider(d?.aiProvider ?? (settings.ai_provider as AIProvider) ?? 'openai')
       setAiApiKey(settings.ai_api_key ?? '')
-      setAiSettingsObj(settings.ai_settings ?? {})
+      setAiSettingsObj(normalizeProviderSettingsMap(settings.ai_settings))
       setAiStylePrompt(d?.aiStylePrompt ?? settings.ai_style_prompt ?? '')
       setPreserveFormatting(d?.preserveFormatting ?? settings.preserve_formatting ?? true)
     }
@@ -265,7 +275,7 @@ export default function SettingsPage() {
     aiApiKey !== (settings?.ai_api_key ?? '') ||
     aiStylePrompt !== (settings?.ai_style_prompt ?? '') ||
     Boolean(preserveFormatting) !== Boolean(settings?.preserve_formatting ?? true) ||
-    JSON.stringify(aiSettingsObj) !== JSON.stringify(settings?.ai_settings ?? {})
+    JSON.stringify(aiSettingsObj) !== JSON.stringify(normalizeProviderSettingsMap(settings?.ai_settings))
   )
 
   const handleSave = async () => {
@@ -493,6 +503,11 @@ export default function SettingsPage() {
                 {id === 'recycle-bin' && deletedBooks.length > 0 && (
                   <span className="shrink-0 rounded-full border border-danger-500/30 bg-danger-500/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-danger-400">
                     {deletedBooks.length}
+                  </span>
+                )}
+                {id === 'updates' && (updateState.status === 'available' || updateState.status === 'downloaded') && (
+                  <span className="shrink-0 rounded-full border border-[hsl(var(--brand-green)/0.35)] bg-[hsl(var(--brand-green-bg))] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[hsl(var(--brand-green))]">
+                    Update
                   </span>
                 )}
                 {badge && (
@@ -908,6 +923,11 @@ export default function SettingsPage() {
                           <option value="lmstudio">LM Studio (Local)</option>
                           <option value="custom">Custom OpenAI-Compatible</option>
                         </Select>
+                        {aiProvider !== ((settings?.ai_provider as AIProvider) ?? 'openai') && (
+                          <p className="mt-1.5 text-xs text-warning-400">
+                            Not active yet — click Test Connection or Save Settings to activate this provider.
+                          </p>
+                        )}
                       </div>
 
                       {/* Inline How to Run Local AI Guide when Ollama or LM Studio is selected */}
@@ -994,7 +1014,6 @@ export default function SettingsPage() {
                         let modelToUse = settingsToUse.model
                         if (!modelToUse) {
                           modelToUse = providerInstance.getRecommendedModel(fetchedModels)
-                          updateProviderSetting('model', modelToUse)
                         }
                         if (!modelToUse) {
                           if (fetchedModels.length === 0) {
@@ -1002,12 +1021,56 @@ export default function SettingsPage() {
                             return
                           }
                           modelToUse = fetchedModels[0]
-                          updateProviderSetting('model', modelToUse)
                         }
+                        const nextAiSettingsObj: Record<string, ProviderSettings> = {
+                          ...aiSettingsObj,
+                          [aiProvider]: {
+                            ...aiSettingsObj[aiProvider],
+                            model: modelToUse,
+                          },
+                        }
+                        setAiSettingsObj(nextAiSettingsObj)
+                        const nextApiKey = !localAI && settingsToUse.apiKey && !aiApiKey ? settingsToUse.apiKey : aiApiKey
                         if (!localAI && settingsToUse.apiKey && !aiApiKey) setAiApiKey(settingsToUse.apiKey)
 
-                        setConnectionStatus({ type: 'success', message: `Connected successfully\nUsing: ${modelToUse}\nReady to use.` })
-                        addToast('Connection successful!', 'success')
+                        if (user) {
+                          try {
+                            const updated = await window.api.settings.update({
+                              userId: user.id,
+                              aiProvider,
+                              aiApiKey: localAI ? undefined : (settingsToUse.apiKey || nextApiKey || undefined),
+                              aiSettings: JSON.stringify(nextAiSettingsObj),
+                            })
+                            setSettings(updated as never)
+                            try {
+                              const rawDraft = sessionStorage.getItem('settings_draft')
+                              if (rawDraft) {
+                                const parsedDraft = JSON.parse(rawDraft) as Record<string, unknown>
+                                delete parsedDraft.aiProvider
+                                if (Object.keys(parsedDraft).length > 0) {
+                                  sessionStorage.setItem('settings_draft', JSON.stringify(parsedDraft))
+                                } else {
+                                  sessionStorage.removeItem('settings_draft')
+                                }
+                              }
+                            } catch {
+                              sessionStorage.removeItem('settings_draft')
+                            }
+                            if (!isGuest) {
+                              import('../../services/syncService').then(({ syncService }) => {
+                                syncService.syncSettingsToCloud(updated as any).catch(e => console.error('Cloud sync failed', e))
+                              })
+                            }
+                            setConnectionStatus({ type: 'success', message: `Connected & saved\nUsing: ${modelToUse}\nReady to use.` })
+                            addToast('Connected and saved!', 'success')
+                          } catch {
+                            setConnectionStatus({ type: 'success', message: `Connected (${modelToUse}) — click Save Settings to activate.` })
+                            addToast('Connected! Click Save Settings to activate this provider.', 'warning')
+                          }
+                        } else {
+                          setConnectionStatus({ type: 'success', message: `Connected (${modelToUse}) — click Save Settings to activate.` })
+                          addToast('Connection successful! Click Save Settings to activate.', 'success')
+                        }
                       } catch (e: any) {
                         setConnectionStatus({ type: 'error', message: e.message || 'Connection failed' })
                         addToast(e.message || 'Connection failed', 'error')
@@ -1517,6 +1580,216 @@ export default function SettingsPage() {
                     </ul>
                   </div>
                 )}
+              </SectionCard>
+            )}
+
+            {activeCategory === 'updates' && (
+              <SectionCard
+                title="App Updates (GitHub Releases)"
+                description="Check for new versions of Write Your Thoughts directly from GitHub Releases and install updates safely."
+                icon={RefreshCw}
+              >
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-[hsl(var(--studio-edge))] bg-surface-950/60 p-4 text-xs sm:grid-cols-3">
+                    <div>
+                      <p className="text-surface-400">Current Version</p>
+                      <p className="mt-1 font-mono text-sm font-semibold text-surface-100">v{updateState.currentVersion}</p>
+                    </div>
+                    <div>
+                      <p className="text-surface-400">Source Repository</p>
+                      <p className="mt-1 truncate font-mono text-xs font-medium text-surface-200">Arziii/Write-your-Thoughts</p>
+                    </div>
+                    <div>
+                      <p className="text-surface-400">Last Checked</p>
+                      <p className="mt-1 text-xs font-medium text-surface-200">
+                        {updateState.checkedAt
+                          ? new Date(updateState.checkedAt).toLocaleString()
+                          : 'Not checked yet'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className={cn(
+                      'rounded-xl border p-4 text-sm',
+                      updateState.status === 'available' || updateState.status === 'downloaded'
+                        ? 'border-[hsl(var(--brand-green)/0.35)] bg-[hsl(var(--brand-green-bg)/0.6)] text-surface-100'
+                        : updateState.status === 'error'
+                          ? 'border-danger-500/30 bg-danger-500/10 text-danger-400'
+                          : 'border-[hsl(var(--studio-edge))] bg-surface-950/40 text-surface-200'
+                    )}
+                  >
+                    {updateState.status === 'checking' && (
+                      <div className="flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-[hsl(var(--brand-green))]" />
+                        <span>Checking GitHub Releases…</span>
+                      </div>
+                    )}
+                    {updateState.status === 'not-available' && (
+                      <div className="flex items-center gap-2 text-[hsl(var(--brand-green))]">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        <span>{updateState.message || `You’re up to date (v${updateState.currentVersion}).`}</span>
+                      </div>
+                    )}
+                    {updateState.status === 'idle' && (
+                      <p className="text-surface-300">
+                        Click <strong>Check for Updates</strong> to check GitHub Releases for a newer installer.
+                      </p>
+                    )}
+                    {updateState.status === 'unsupported' && (
+                      <p className="text-surface-300">
+                        {updateState.message || 'App updates are only available in the desktop application.'}
+                      </p>
+                    )}
+                    {updateState.status === 'available' && (
+                      <div className="space-y-1">
+                        <p className="font-semibold text-[hsl(var(--brand-green))]">
+                          Version {updateState.availableVersion || 'latest'} is available
+                          {updateState.releaseDate ? ` · ${new Date(updateState.releaseDate).toLocaleDateString()}` : ''}
+                        </p>
+                        {updateState.message && (
+                          <p className="text-xs leading-relaxed text-surface-300">{updateState.message}</p>
+                        )}
+                      </div>
+                    )}
+                    {updateState.status === 'downloading' && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs font-medium text-surface-200">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-[hsl(var(--brand-green))]" />
+                            Downloading v{updateState.availableVersion || 'update'}…
+                          </span>
+                          <span className="tabular-nums">
+                            {Math.round(updateState.progress?.percent ?? 0)}%
+                            {updateState.progress?.total
+                              ? ` (${((updateState.progress.transferred || 0) / (1024 * 1024)).toFixed(1)} / ${(updateState.progress.total / (1024 * 1024)).toFixed(1)} MB)`
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="h-2 overflow-hidden rounded-full bg-surface-850">
+                          <div
+                            className="h-full rounded-full bg-[hsl(var(--brand-green))] transition-all duration-200"
+                            style={{ width: `${Math.max(0, Math.min(100, updateState.progress?.percent ?? 0))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {updateState.status === 'downloaded' && (
+                      <div className="flex items-center gap-2 text-[hsl(var(--brand-green))]">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        <span>
+                          Ready to install <strong>v{updateState.availableVersion}</strong>. Restart to apply the update.
+                        </span>
+                      </div>
+                    )}
+                    {updateState.status === 'error' && (
+                      <p className="text-xs leading-relaxed">{updateState.message || 'Update check failed.'}</p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2.5">
+                    <Button
+                      id="settings-check-updates"
+                      variant={updateState.status === 'available' || updateState.status === 'downloaded' ? 'secondary' : 'primary'}
+                      size="md"
+                      disabled={updateState.status === 'checking' || updateState.status === 'downloading'}
+                      onClick={() => {
+                        void checkForAppUpdates().then((next) => {
+                          if (next.status === 'error') {
+                            addToast(next.message || 'Update check failed.', 'error')
+                          } else if (next.status === 'available') {
+                            addToast(`Version ${next.availableVersion} is available!`, 'info')
+                          } else if (next.status === 'not-available') {
+                            addToast(next.message || 'You are on the latest version.', 'success')
+                          }
+                        })
+                      }}
+                    >
+                      {updateState.status === 'checking' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                      {updateState.status === 'checking' ? 'Checking…' : 'Check for Updates'}
+                    </Button>
+
+                    {updateState.status === 'available' && updateState.canAutoInstall && (
+                      <Button
+                        id="settings-download-update"
+                        variant="primary"
+                        size="md"
+                        onClick={() => {
+                          void downloadAppUpdate().then((res) => {
+                            if (!res.success && res.error) addToast(res.error, 'error')
+                          })
+                        }}
+                      >
+                        <Download className="h-4 w-4" />
+                        Download Update
+                      </Button>
+                    )}
+
+                    {updateState.status === 'available' && !updateState.canAutoInstall && (
+                      <Button
+                        id="settings-download-update-manual"
+                        variant="primary"
+                        size="md"
+                        onClick={() => {
+                          void openAppReleases(updateState.downloadUrl || updateState.releaseUrl).then((res) => {
+                            if (!res.success && res.error) addToast(res.error, 'error')
+                          })
+                        }}
+                      >
+                        <Download className="h-4 w-4" />
+                        Download from GitHub
+                      </Button>
+                    )}
+
+                    {updateState.status === 'downloaded' && (
+                      <Button
+                        id="settings-install-update"
+                        variant="primary"
+                        size="md"
+                        onClick={() => {
+                          void installAppUpdate().then((res) => {
+                            if (!res.success && res.error) addToast(res.error, 'error')
+                          })
+                        }}
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                        Restart &amp; Install Update
+                      </Button>
+                    )}
+
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={() => {
+                        void openAppReleases(updateState.releaseUrl).then((res) => {
+                          if (!res.success && res.error) addToast(res.error, 'error')
+                        })
+                      }}
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                      View GitHub Releases
+                    </Button>
+                  </div>
+
+                  {updateState.releaseNotes && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-surface-400">Release Notes</p>
+                      <div className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[hsl(var(--studio-edge))] bg-surface-950/60 p-3.5 text-xs leading-relaxed text-surface-300 selectable">
+                        {updateState.releaseNotes}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[hsl(var(--studio-edge))] bg-surface-950/40 px-4 py-3 text-xs text-surface-400">
+                    <p className="min-w-0 flex-1 leading-relaxed">
+                      Your local SQLite database, painted maps, and custom themes stay untouched when upgrading Write Your Thoughts.
+                    </p>
+                    <Button variant="secondary" size="sm" onClick={() => setActiveCategory('backups')}>
+                      <Archive className="h-3.5 w-3.5" />
+                      Local Backups (.wyt)
+                    </Button>
+                  </div>
+                </div>
               </SectionCard>
             )}
 

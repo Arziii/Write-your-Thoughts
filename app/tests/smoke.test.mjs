@@ -62,6 +62,9 @@ let referencePagesIpcMod
 let editorIpcMod
 let recoveryDraftMod
 let storyWikiModelMod
+let aiConfigMod
+let updaterSharedMod
+let updaterMainMod
 const openedExternalUrls = []
 const openedPaths = []
 let safeStorageAvailable = true
@@ -393,6 +396,27 @@ before(async () => {
         },
       ],
     }),
+    esbuild.build({
+      entryPoints: [join(appDir, 'src/renderer/src/services/ai/configuration.ts')],
+      outfile: join(tmpRoot, 'aiConfig.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+    }),
+    esbuild.build({
+      entryPoints: [join(appDir, 'src/shared/updater.ts')],
+      outfile: join(tmpRoot, 'updaterShared.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+    }),
+    esbuild.build({
+      entryPoints: [join(appDir, 'src/main/updater.ts')],
+      outfile: join(tmpRoot, 'updaterMain.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+    }),
   ])
 
   const ipcHandlersForRelationships = new Map()
@@ -494,6 +518,9 @@ before(async () => {
   editorIpcMod = require(join(tmpRoot, 'editorIpc.cjs'))
   recoveryDraftMod = require(join(tmpRoot, 'recoveryDraft.cjs'))
   storyWikiModelMod = require(join(tmpRoot, 'storyWikiModel.cjs'))
+  aiConfigMod = require(join(tmpRoot, 'aiConfig.cjs'))
+  updaterSharedMod = require(join(tmpRoot, 'updaterShared.cjs'))
+  updaterMainMod = require(join(tmpRoot, 'updaterMain.cjs'))
 })
 
 after(() => {
@@ -3023,5 +3050,222 @@ describe('BETA Smoke Suite', () => {
     const noteEditorSrc = readFileSync(join(appDir, 'src/renderer/src/components/world/NoteEditor.tsx'), 'utf8')
     assert.match(noteEditorSrc, /Start writing your note/)
     assert.match(noteEditorSrc, /Add tag/)
+  })
+
+  it('activates local AI without an API key, normalizes stored provider config, and auto-saves on Test Connection', () => {
+    assert.equal(
+      aiConfigMod.getAIConfigurationError({ ai_provider: 'ollama', ai_api_key: '', ai_settings: {} }),
+      undefined
+    )
+    assert.equal(
+      aiConfigMod.getAIConfigurationError({ ai_provider: '  Ollama ', ai_api_key: '', ai_settings: JSON.stringify({ ollama: { model: 'qwen2.5:7b' } }) }),
+      undefined
+    )
+    assert.equal(
+      aiConfigMod.getAIConfigurationError({ ai_provider: 'lmstudio', ai_api_key: '', ai_settings: {} }),
+      undefined
+    )
+    assert.equal(
+      aiConfigMod.getAIConfigurationError({
+        ai_provider: 'custom',
+        ai_api_key: '',
+        ai_settings: JSON.stringify({ custom: { baseUrl: 'http://127.0.0.1:8080/v1' } }),
+      }),
+      undefined
+    )
+    assert.equal(
+      aiConfigMod.getAIConfigurationError({ ai_provider: 'openai', ai_api_key: '', ai_settings: {} }),
+      'Set an AI API key in Settings first.'
+    )
+
+    const resolved = aiConfigMod.resolveAISettings(
+      'Ollama',
+      'sk-legacy-should-not-leak',
+      JSON.stringify({ ollama: { model: 'qwen2.5:7b' } })
+    )
+    assert.equal(resolved.model, 'qwen2.5:7b')
+    assert.equal(resolved.apiKey, undefined)
+
+    const settingsSrc = readFileSync(join(appDir, 'src/renderer/src/pages/settings/SettingsPage.tsx'), 'utf8')
+    assert.match(settingsSrc, /normalizeProviderSettingsMap/)
+    assert.match(settingsSrc, /Not active yet — click Test Connection or Save Settings to activate this provider\./)
+    assert.match(settingsSrc, /Connected & saved\\nUsing: \$\{modelToUse\}\\nReady to use\./)
+    assert.match(settingsSrc, /const updated = await window\.api\.settings\.update\(\{\s*userId: user\.id,\s*aiProvider,/s)
+
+    const voiceSrc = readFileSync(join(appDir, 'src/renderer/src/components/world/VoiceIntelligenceTab.tsx'), 'utf8')
+    assert.doesNotMatch(voiceSrc, /Check your API key or try again\./)
+    assert.match(voiceSrc, /Check your AI provider settings or try again\./)
+  })
+
+  it('checks GitHub Releases updates safely, handles auto-update and fallback flows, and wires Settings -> Updates UI', async () => {
+    const { EventEmitter } = require('node:events')
+
+    // Shared semver, release notes & URL containment helpers
+    assert.equal(updaterSharedMod.compareSemver('v1.2.0', '1.1.9'), 1)
+    assert.equal(updaterSharedMod.compareSemver('1.0.0', 'v1.0.0'), 0)
+    assert.equal(updaterSharedMod.compareSemver('1.0.0-beta.1', '1.0.0'), -1)
+    assert.equal(updaterSharedMod.compareSemver('1.0.0-beta.2', '1.0.0-beta.1'), 1)
+
+    const notes = updaterSharedMod.formatReleaseNotes('<p>Fixed <b>Local AI</b></p><li>Added updater</li>')
+    assert.equal(notes, 'Fixed Local AI\n- Added updater')
+
+    assert.equal(updaterSharedMod.isAllowedGitHubReleaseUrl('https://github.com/Arziii/Write-your-Thoughts/releases/tag/v1.1.0'), true)
+    assert.equal(updaterSharedMod.isAllowedGitHubReleaseUrl('https://github.com/other/repo/releases'), false)
+    assert.equal(updaterSharedMod.isAllowedGitHubReleaseUrl('http://github.com/Arziii/Write-your-Thoughts/releases'), false)
+
+    // Packaged electron-updater happy path: check -> available -> download progress -> downloaded -> quitAndInstall
+    const emitter = new EventEmitter()
+    let feedConfig = null
+    let flushed = 0
+    let closeApproved = 0
+    let installedArgs = null
+    const statuses = []
+    const mockUpdater = {
+      autoDownload: true,
+      autoInstallOnAppQuit: false,
+      allowPrerelease: true,
+      setFeedURL: (cfg) => { feedConfig = cfg },
+      on: (event, fn) => emitter.on(event, fn),
+      checkForUpdates: async () => {
+        emitter.emit('checking-for-update')
+        emitter.emit('update-available', { version: '1.2.0', releaseDate: '2026-12-20T00:00:00Z', releaseNotes: '<p>Big update</p>' })
+      },
+      downloadUpdate: async () => {
+        emitter.emit('download-progress', { percent: 50, transferred: 500, total: 1000, bytesPerSecond: 100 })
+        emitter.emit('update-downloaded', { version: '1.2.0' })
+      },
+      quitAndInstall: (isSilent, isForceRunAfter) => {
+        installedArgs = [isSilent, isForceRunAfter]
+      },
+    }
+
+    const controller = updaterMainMod.createAppUpdaterController({
+      autoUpdater: mockUpdater,
+      currentVersion: '1.0.0',
+      isPackaged: true,
+      isDev: false,
+      sendStatus: (s) => statuses.push(s),
+      openExternal: async (url) => { openedExternalUrls.push(url) },
+      flushBeforeInstall: () => { flushed += 1 },
+      approveWindowClose: () => { closeApproved += 1 },
+    })
+
+    assert.equal(feedConfig.provider, 'github')
+    assert.equal(feedConfig.owner, 'Arziii')
+    assert.equal(feedConfig.repo, 'Write-your-Thoughts')
+    assert.equal(mockUpdater.autoDownload, false)
+
+    const afterCheck = await controller.checkForUpdates()
+    assert.equal(afterCheck.status, 'available')
+    assert.equal(afterCheck.availableVersion, '1.2.0')
+    assert.equal(afterCheck.canAutoInstall, true)
+    assert.equal(afterCheck.releaseNotes, 'Big update')
+
+    const dlRes = await controller.downloadUpdate()
+    assert.equal(dlRes.success, true)
+    assert.ok(statuses.some((s) => s.status === 'downloading' && s.progress?.percent === 50))
+    assert.equal(controller.getState().status, 'downloaded')
+
+    const installRes = controller.quitAndInstall()
+    assert.equal(installRes.success, true)
+    assert.equal(flushed, 1)
+    assert.equal(closeApproved, 1)
+    assert.deepEqual(installedArgs, [false, true])
+
+    // URL validation in openReleases falls back safely on untrusted URLs
+    openedExternalUrls.length = 0
+    await controller.openReleases('https://evil.example/installer.exe')
+    assert.equal(openedExternalUrls[0], updaterSharedMod.GITHUB_RELEASES_URL)
+
+    // Fallback to GitHub Releases API when latest.yml is missing (404)
+    const fallbackEmitter = new EventEmitter()
+    const fallbackController = updaterMainMod.createAppUpdaterController({
+      autoUpdater: {
+        autoDownload: false,
+        autoInstallOnAppQuit: true,
+        allowPrerelease: false,
+        setFeedURL: () => {},
+        on: (e, fn) => fallbackEmitter.on(e, fn),
+        checkForUpdates: async () => {
+          const err = new Error('Cannot find latest.yml in the latest release artifacts (404)')
+          fallbackEmitter.emit('error', err)
+          throw err
+        },
+        downloadUpdate: async () => {},
+        quitAndInstall: () => {},
+      },
+      currentVersion: '1.0.0',
+      isPackaged: true,
+      isDev: false,
+      sendStatus: () => {},
+      openExternal: async () => {},
+      flushBeforeInstall: () => {},
+      approveWindowClose: () => {},
+      fetchFn: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tag_name: 'v1.3.0',
+          name: 'Release 1.3.0',
+          body: 'Fixed updater and local AI',
+          published_at: '2026-12-20T06:00:00Z',
+          html_url: 'https://github.com/Arziii/Write-your-Thoughts/releases/tag/v1.3.0',
+          assets: [
+            {
+              name: 'Write-Your-Thoughts-Setup-1.3.0.exe',
+              browser_download_url: 'https://github.com/Arziii/Write-your-Thoughts/releases/download/v1.3.0/Write-Your-Thoughts-Setup-1.3.0.exe',
+            },
+          ],
+        }),
+      }),
+    })
+    const fbAvailable = await fallbackController.checkForUpdates()
+    assert.equal(fbAvailable.status, 'available')
+    assert.equal(fbAvailable.availableVersion, '1.3.0')
+    assert.equal(fbAvailable.canAutoInstall, false)
+    assert.match(fbAvailable.downloadUrl, /Write-Your-Thoughts-Setup-1\.3\.0\.exe$/)
+
+    // Dev mode with 404 (no releases published yet) returns not-available
+    const dev404Controller = updaterMainMod.createAppUpdaterController({
+      autoUpdater: {
+        autoDownload: false,
+        autoInstallOnAppQuit: true,
+        allowPrerelease: false,
+        setFeedURL: () => {},
+        on: () => {},
+        checkForUpdates: async () => { throw new Error('Should not run in dev') },
+        downloadUpdate: async () => {},
+        quitAndInstall: () => {},
+      },
+      currentVersion: '1.0.0',
+      isPackaged: false,
+      isDev: true,
+      sendStatus: () => {},
+      openExternal: async () => {},
+      flushBeforeInstall: () => {},
+      approveWindowClose: () => {},
+      fetchFn: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    })
+    const devRes = await dev404Controller.checkForUpdates()
+    assert.equal(devRes.status, 'not-available')
+    assert.match(devRes.message, /No published GitHub releases/i)
+
+    // Verify preload, mock, AppLayout banner, SearchModal, and Settings -> Updates UI wiring
+    const preloadSrc = readFileSync(join(appDir, 'src/preload/index.ts'), 'utf8')
+    const mockSrc = readFileSync(join(appDir, 'src/renderer/src/services/browserApiMock.ts'), 'utf8')
+    const layoutSrc = readFileSync(join(appDir, 'src/renderer/src/layouts/AppLayout.tsx'), 'utf8')
+    const searchSrc = readFileSync(join(appDir, 'src/renderer/src/components/ui/SearchModal.tsx'), 'utf8')
+    const settingsSrc = readFileSync(join(appDir, 'src/renderer/src/pages/settings/SettingsPage.tsx'), 'utf8')
+
+    for (const channel of ['updater:getState', 'updater:checkForUpdates', 'updater:downloadUpdate', 'updater:quitAndInstall', 'updater:openReleases']) {
+      assert.ok(preloadSrc.includes(channel), `Missing preload channel ${channel}`)
+    }
+    assert.match(mockSrc, /checkForUpdates/)
+    assert.match(mockSrc, /openReleases/)
+    assert.match(layoutSrc, /App update available/)
+    assert.match(searchSrc, /action-updates/)
+    assert.match(settingsSrc, /id: 'updates', label: 'Updates'/)
+    assert.match(settingsSrc, /id="settings-check-updates"/)
+    assert.match(settingsSrc, /id="settings-install-update"/)
   })
 })
