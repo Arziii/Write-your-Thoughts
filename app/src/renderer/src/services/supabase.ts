@@ -1,11 +1,24 @@
 import { createClient } from '@supabase/supabase-js'
 
+function cleanEnvValue(raw: string | undefined, keyName: string): string {
+  let val = String(raw || '').trim()
+  if (val.startsWith(`${keyName}=`)) {
+    val = val.slice(keyName.length + 1).trim()
+  }
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1).trim()
+  }
+  return val
+}
+
 // These will be configured through settings/env
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || ''
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+const supabaseUrl = cleanEnvValue(import.meta.env.VITE_SUPABASE_URL, 'VITE_SUPABASE_URL')
+const supabaseAnonKey = cleanEnvValue(import.meta.env.VITE_SUPABASE_ANON_KEY, 'VITE_SUPABASE_ANON_KEY')
 
 // Fallback to a valid URL format so the app doesn't crash on boot if .env is missing
-const safeUrl = supabaseUrl.startsWith('http') ? supabaseUrl : 'https://setup-pending.supabase.co'
+const hasValidUrl = /^https?:\/\/[^/\s]+/i.test(supabaseUrl)
+export const isSupabaseConfigured = hasValidUrl && Boolean(supabaseAnonKey)
+const safeUrl = hasValidUrl ? supabaseUrl : 'https://setup-pending.supabase.co'
 const safeKey = supabaseAnonKey || 'setup-pending-key'
 export const authStorageKey = 'sb-' + new URL(safeUrl).hostname.split('.')[0] + '-auth-token'
 

@@ -16,7 +16,7 @@ interface UpdaterStore {
 }
 
 export const useUpdaterStore = create<UpdaterStore>((set, get) => ({
-  state: createInitialUpdateState('1.1.1'),
+  state: createInitialUpdateState('1.1.2'),
   initialized: false,
   dismissedVersion: null,
 

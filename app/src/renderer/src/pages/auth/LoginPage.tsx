@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Eye, EyeOff, HardDrive, Loader2 } from 'lucide-react'
 import { authService } from '../../services/authService'
+import { isSupabaseConfigured } from '../../services/supabase'
 import LogoImage from '../../assets/Logo.ico'
 import LoginBg from '../../assets/Login.png'
 import { useUserStore } from '../../stores/userStore'
@@ -10,9 +11,7 @@ import { useToastStore } from '../../stores/toastStore'
 import type { Book } from '../../types'
 import { cn } from '../../utils'
 
-const isCloudConfigured = Boolean(
-  import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY
-)
+const isCloudConfigured = isSupabaseConfigured
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')

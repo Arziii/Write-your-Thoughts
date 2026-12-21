@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-21
+
+### Fixed
+- **Resilient Supabase env parsing (`supabase.ts`, `LoginPage.tsx`):** Trimmed whitespace, surrounding quotes, and accidentally pasted `KEY=` prefixes from `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`, and shared `isSupabaseConfigured` so the login screen accurately reflects valid cloud configuration.
+
 ## [1.1.1] - 2026-12-21
 
 ### Added
