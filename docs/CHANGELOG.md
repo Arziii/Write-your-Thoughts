@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-21
+
+### Added
+- **Window controls on Login & Auth screens (2026-12-21):** Added `AuthWindowBar` (`AuthLayout`) with frameless window dragging and Minimize, Maximize/Restore, and Close controls across `/login`, `/register`, `/verify-email`, `/forgot-password`, and `/reset-password`.
+- **Optional Supabase secrets in GitHub Release workflow (2026-12-21):** Forwarded `secrets.VITE_SUPABASE_URL` and `secrets.VITE_SUPABASE_ANON_KEY` into the Windows release build step in `.github/workflows/release.yml` so GitHub-built installers enable Cloud Sign-In when configured while staying Local-Only safe when unset.
+
 ## [1.1.0] - 2026-12-20
 
 ### Changed

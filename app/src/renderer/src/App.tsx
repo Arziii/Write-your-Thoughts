@@ -11,6 +11,7 @@ import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
 import ResetPasswordPage from './pages/auth/ResetPasswordPage'
 import WorkspacePage from './pages/workspace/WorkspacePage'
 import AppLayout from './layouts/AppLayout'
+import AuthLayout from './components/ui/AuthWindowBar'
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'))
 const ChatStudioPage = lazy(() => import('./pages/workspace/ChatStudioPage'))
 import ToastContainer from './components/ui/ToastContainer'
@@ -339,11 +340,13 @@ function App() {
       <Suspense fallback={<div className="flex h-full items-center justify-center bg-surface-950"><div className="h-6 w-6 rounded-full border-2 border-[hsl(var(--brand-green))] border-t-transparent animate-spin" /></div>}>
       <Routes>
         {/* Public routes */}
-        <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
-        <Route path="/register" element={user ? <Navigate to="/" replace /> : <RegisterPage />} />
-        <Route path="/verify-email" element={user ? <Navigate to="/" replace /> : <VerifyEmailPage />} />
-        <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route element={<AuthLayout />}>
+          <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
+          <Route path="/register" element={user ? <Navigate to="/" replace /> : <RegisterPage />} />
+          <Route path="/verify-email" element={user ? <Navigate to="/" replace /> : <VerifyEmailPage />} />
+          <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+        </Route>
 
         {/* Protected routes */}
         <Route element={user ? <AppLayout /> : <Navigate to="/login" replace />}>

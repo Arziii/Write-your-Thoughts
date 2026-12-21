@@ -15,6 +15,11 @@ node scripts/benchmark-map-studio.mjs --verify-gpu  # Map Studio frame/latency/G
 node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
 
+## 2026-12-21 — Auth window controls & release workflow Supabase secrets
+
+- Added wiring assertions in [smoke.test.mjs](../app/tests/smoke.test.mjs) verifying `AuthLayout` (`AuthWindowBar`) mounts Minimize, Maximize/Restore, and Close controls on public auth routes and `.github/workflows/release.yml` forwards `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` secrets.
+- Verified from `app/` with `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**103 passed, 9 suites, 0 failed/skipped**), and `npm.cmd run build`.
+
 ## 2026-12-20 — Local AI activation & GitHub Releases updater
 
 - Added regressions in [smoke.test.mjs](../app/tests/smoke.test.mjs) verifying `getAIConfigurationError` / `resolveAISettings` for `ollama`, `lmstudio`, and loopback `custom` (including mixed-case/whitespace provider IDs and JSON-string `ai_settings`), `SettingsPage.tsx` auto-save on **Test Connection**, `VoiceIntelligenceTab.tsx` error text, `compareSemver` / `formatReleaseNotes` / `isAllowedGitHubReleaseUrl`, full `createAppUpdaterController` download/install lifecycle (with close-handshake bypass and DB flush), missing `latest.yml` GitHub Releases API fallback, dev `404` handling, and preload/mock/UI wiring.

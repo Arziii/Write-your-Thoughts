@@ -3267,5 +3267,16 @@ describe('BETA Smoke Suite', () => {
     assert.match(settingsSrc, /id: 'updates', label: 'Updates'/)
     assert.match(settingsSrc, /id="settings-check-updates"/)
     assert.match(settingsSrc, /id="settings-install-update"/)
+
+    // Verify frameless window controls are mounted on public auth routes and release workflow forwards Supabase secrets
+    const appSrc = readFileSync(join(appDir, 'src/renderer/src/App.tsx'), 'utf8')
+    const authBarSrc = readFileSync(join(appDir, 'src/renderer/src/components/ui/AuthWindowBar.tsx'), 'utf8')
+    const releaseYml = readFileSync(join(appDir, '..', '.github/workflows/release.yml'), 'utf8')
+    assert.match(appSrc, /<Route element=\{<AuthLayout \/>\}>/)
+    assert.match(authBarSrc, /id="auth-titlebar-minimize"/)
+    assert.match(authBarSrc, /id="auth-titlebar-maximize"/)
+    assert.match(authBarSrc, /id="auth-titlebar-close"/)
+    assert.match(releaseYml, /VITE_SUPABASE_URL:\s*\$\{\{\s*secrets\.VITE_SUPABASE_URL\s*\}\}/)
+    assert.match(releaseYml, /VITE_SUPABASE_ANON_KEY:\s*\$\{\{\s*secrets\.VITE_SUPABASE_ANON_KEY\s*\}\}/)
   })
 })

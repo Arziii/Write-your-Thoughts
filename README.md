@@ -7,7 +7,7 @@
 **A local-first, open-source desktop studio for novelists and worldbuilders.**  
 Draft manuscripts, organize story bibles, paint interactive fantasy maps, and export documents offline, with **zero forced AI**. Optional AI, cloud sync, and neural audio have separate setup requirements.
 
-[![Version](https://img.shields.io/badge/Version-1.1.0-2E5E3E?style=flat-square)](app/package.json)
+[![Version](https://img.shields.io/badge/Version-1.1.1-2E5E3E?style=flat-square)](app/package.json)
 [![Platform: Windows Only (x64)](https://img.shields.io/badge/Platform-Windows%20Only%20%28x64%29-0078D6?style=flat-square&logo=windows&logoColor=white)](#platform-support--windows-installer-notice)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B6E8C?style=flat-square)](LICENSE)
 [![Electron 45](https://img.shields.io/badge/Electron-45.6-47848F?style=flat-square&logo=electron&logoColor=white)](app/package.json)
