@@ -1,5 +1,5 @@
 import { IpcMain, safeStorage } from 'electron'
-import { dbRun, dbGet } from '../database/init'
+import { dbGet, dbTransaction } from '../database/init'
 import { v4 as uuidv4 } from 'uuid'
 
 const ENCRYPTED_PREFIX = 'enc:v1:'
@@ -74,7 +74,7 @@ function serializeEncryptedAiSettings(raw: string | Record<string, unknown>): st
     const encrypted = transformNestedSecrets(parsed, 'encrypt')
     return JSON.stringify(encrypted)
   } catch {
-    return typeof raw === 'string' ? raw : '{}'
+    return '{}'
   }
 }
 
@@ -104,12 +104,6 @@ export function registerSettingsHandlers(ipcMain: IpcMain): void {
       }
     ) => {
       const existing = dbGet('SELECT id FROM settings WHERE user_id = ?', [data.userId])
-      if (!existing) {
-        dbRun('INSERT INTO settings (id, user_id, created_at) VALUES (?, ?, datetime("now"))', [
-          uuidv4(),
-          data.userId,
-        ])
-      }
 
       const updates: string[] = []
       const params: unknown[] = []
@@ -159,9 +153,19 @@ export function registerSettingsHandlers(ipcMain: IpcMain): void {
         params.push(data.autosaveInterval)
       }
 
-      if (updates.length > 0) {
-        params.push(data.userId)
-        dbRun(`UPDATE settings SET ${updates.join(', ')} WHERE user_id = ?`, params)
+      if (!existing || updates.length > 0) {
+        dbTransaction((database) => {
+          if (!existing) {
+            database.run("INSERT INTO settings (id, user_id, created_at) VALUES (?, ?, datetime('now'))", [
+              uuidv4(),
+              data.userId,
+            ])
+          }
+          if (updates.length > 0) {
+            params.push(data.userId)
+            database.run(`UPDATE settings SET ${updates.join(', ')} WHERE user_id = ?`, params as any)
+          }
+        })
       }
 
       const row = dbGet('SELECT * FROM settings WHERE user_id = ?', [data.userId])

@@ -11,7 +11,11 @@ const TypeIcon = ({ type, className }: { type: TabType; className?: string }) =>
 )
 
 export default function EditorTabs() {
-  const { tabs, activeTabId, closeTab, openTab, currentBook } = useWorkspaceStore()
+  const tabs = useWorkspaceStore(s => s.tabs)
+  const activeTabId = useWorkspaceStore(s => s.activeTabId)
+  const closeTab = useWorkspaceStore(s => s.closeTab)
+  const openTab = useWorkspaceStore(s => s.openTab)
+  const currentBook = useWorkspaceStore(s => s.currentBook)
   const navigate = useNavigate()
   const stripRef = useRef<HTMLDivElement>(null)
   const activeTabRef = useRef<HTMLDivElement>(null)
@@ -49,13 +53,13 @@ export default function EditorTabs() {
 
   const handleTabClick = (tab: typeof tabs[number]) => {
     openTab(tab.id, tab.type, tab.title)
-    navigate(`/book/${currentBook?.id}`)
+    if (currentBook?.id) navigate(`/book/${currentBook.id}`)
   }
 
   const handleClose = (e: React.MouseEvent, tabId: string) => {
     e.stopPropagation()
     closeTab(tabId)
-    navigate(`/book/${currentBook?.id}`)
+    if (currentBook?.id) navigate(`/book/${currentBook.id}`)
   }
 
   return (

@@ -170,6 +170,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
       selectedText: '',
       focusMode: false,
       mapEditorFocused: false,
+      drafts: {},
       chapters: [],
       characters: [],
       locations: [],
@@ -275,10 +276,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const tabUpdated = s.tabs.map(t => t.entityId === note.id ? { ...t, title: note.title } : t)
     return { notes: updated, tabs: tabUpdated }
   }),
-  removeNote: (noteId) => set((s) => ({
-    notes: s.notes.filter((n) => n.id !== noteId),
-    tabs: s.tabs.filter((t) => t.entityId !== noteId)
-  })),
+  removeNote: (noteId) => set((s) => {
+    const newTabs = s.tabs.filter((t) => t.entityId !== noteId)
+    return {
+      notes: s.notes.filter((n) => n.id !== noteId),
+      tabs: newTabs,
+      activeTabId: s.activeTabId === noteId ? (newTabs[newTabs.length - 1]?.id || null) : s.activeTabId,
+    }
+  }),
 
   // Codex
   codex: [],
@@ -289,10 +294,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const tabUpdated = s.tabs.map(t => t.entityId === item.id ? { ...t, title: item.title } : t)
     return { codex: updated, tabs: tabUpdated }
   }),
-  removeCodex: (id) => set((s) => ({
-    codex: s.codex.filter((c) => c.id !== id),
-    tabs: s.tabs.filter((t) => t.entityId !== id)
-  })),
+  removeCodex: (id) => set((s) => {
+    const newTabs = s.tabs.filter((t) => t.entityId !== id)
+    return {
+      codex: s.codex.filter((c) => c.id !== id),
+      tabs: newTabs,
+      activeTabId: s.activeTabId === id ? (newTabs[newTabs.length - 1]?.id || null) : s.activeTabId,
+    }
+  }),
 
   // Wiki
   wiki: [],
@@ -303,10 +312,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const tabUpdated = s.tabs.map(t => t.entityId === item.id ? { ...t, title: item.title } : t)
     return { wiki: updated, tabs: tabUpdated }
   }),
-  removeWiki: (id) => set((s) => ({
-    wiki: s.wiki.filter((w) => w.id !== id),
-    tabs: s.tabs.filter((t) => t.entityId !== id)
-  })),
+  removeWiki: (id) => set((s) => {
+    const newTabs = s.tabs.filter((t) => t.entityId !== id)
+    return {
+      wiki: s.wiki.filter((w) => w.id !== id),
+      tabs: newTabs,
+      activeTabId: s.activeTabId === id ? (newTabs[newTabs.length - 1]?.id || null) : s.activeTabId,
+    }
+  }),
 
   // Organizations
   organizations: [],
@@ -317,10 +330,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const tabUpdated = s.tabs.map(t => t.entityId === item.id ? { ...t, title: item.title } : t)
     return { organizations: updated, tabs: tabUpdated }
   }),
-  removeOrganization: (id) => set((s) => ({
-    organizations: s.organizations.filter((o) => o.id !== id),
-    tabs: s.tabs.filter((t) => t.entityId !== id)
-  })),
+  removeOrganization: (id) => set((s) => {
+    const newTabs = s.tabs.filter((t) => t.entityId !== id)
+    return {
+      organizations: s.organizations.filter((o) => o.id !== id),
+      tabs: newTabs,
+      activeTabId: s.activeTabId === id ? (newTabs[newTabs.length - 1]?.id || null) : s.activeTabId,
+    }
+  }),
 
   // World Rules
   worldRules: [],
@@ -331,10 +348,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
     const tabUpdated = s.tabs.map(t => t.entityId === item.id ? { ...t, title: item.title } : t)
     return { worldRules: updated, tabs: tabUpdated }
   }),
-  removeWorldRule: (id) => set((s) => ({
-    worldRules: s.worldRules.filter((w) => w.id !== id),
-    tabs: s.tabs.filter((t) => t.entityId !== id)
-  })),
+  removeWorldRule: (id) => set((s) => {
+    const newTabs = s.tabs.filter((t) => t.entityId !== id)
+    return {
+      worldRules: s.worldRules.filter((w) => w.id !== id),
+      tabs: newTabs,
+      activeTabId: s.activeTabId === id ? (newTabs[newTabs.length - 1]?.id || null) : s.activeTabId,
+    }
+  }),
 
   // Timeline
   timelineSettings: null,
@@ -422,9 +443,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
     set({ tabs: newTabs, activeTabId: newActiveId, activeChapter: newActiveChapter })
   },
-  markTabDirty: (tabId, dirty) => set((s) => ({
-    tabs: s.tabs.map((t) => t.id === tabId ? { ...t, isDirty: dirty } : t),
-  })),
+  markTabDirty: (tabId, dirty) => set((s) => {
+    const existing = s.tabs.find((t) => t.id === tabId)
+    if (!existing || existing.isDirty === dirty) return s
+    return {
+      tabs: s.tabs.map((t) => t.id === tabId ? { ...t, isDirty: dirty } : t),
+    }
+  }),
 
   // Panels
   panelState: { sidebarOpen: true, aiPanelOpen: true, lockedEntities: [], activeRightPanel: 'ai' },
@@ -496,7 +521,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
 
   // AI Context Selection
   selectedText: '',
-  setSelectedText: (selectedText) => set({ selectedText }),
+  setSelectedText: (selectedText) => set((s) => (s.selectedText === selectedText ? s : { selectedText })),
 
   // In-memory drafts
   drafts: {},
@@ -545,8 +570,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
         ])
 
         if (get().currentBook?.id !== bId) return
+        const nextChapters = (chapters as any[]) ?? []
+        const currentActiveChapterId = get().activeChapter?.id
+        const refreshedActiveChapter = currentActiveChapterId
+          ? nextChapters.find((c: any) => c.id === currentActiveChapterId) || null
+          : get().activeChapter
         set({
-          chapters: (chapters as any[]) ?? [],
+          chapters: nextChapters,
+          activeChapter: refreshedActiveChapter,
           characters: (characters as any[]) ?? [],
           locations: (locations as any[]) ?? [],
           notes: (notes as any[]) ?? [],
@@ -557,7 +588,6 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => ({
           timelineEvents: (timelineEvents as any[]) ?? [],
         })
       }
-      console.log('[Store] Refreshed from local DB after cloud pull.')
     } catch (e) {
       console.error('[Store] refreshFromDb failed:', e)
     }

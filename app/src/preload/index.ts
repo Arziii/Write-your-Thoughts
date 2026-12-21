@@ -161,6 +161,7 @@ const api = {
     getEntityRow: (data: { entityType: string, entityId: string }) => ipcRenderer.invoke('database:getEntityRow', data),
     upsertEntityRow: (data: { entityType: string, row: any }) => ipcRenderer.invoke('database:upsertEntityRow', data),
     upsertCloudRow: (data: { entityType: string, row: any }) => ipcRenderer.invoke('database:upsertCloudRow', data),
+    deleteCloudRow: (data: { entityType: string, entityId: string }) => ipcRenderer.invoke('database:deleteCloudRow', data),
   },
 
   // Books
@@ -245,15 +246,6 @@ const api = {
     create: (data: unknown) => ipcRenderer.invoke('notes:create', data),
     update: (data: unknown) => ipcRenderer.invoke('notes:update', data),
     delete: (id: string) => ipcRenderer.invoke('notes:delete', id),
-  },
-
-  timeline: {
-    getByBook: (bookId: string) => ipcRenderer.invoke('timeline:getByBook', bookId),
-    getById: (id: string) => ipcRenderer.invoke('timeline:getById', id),
-    create: (data: unknown) => ipcRenderer.invoke('timeline:create', data),
-    update: (data: unknown) => ipcRenderer.invoke('timeline:update', data),
-    delete: (id: string) => ipcRenderer.invoke('timeline:delete', id),
-    reorder: (events: unknown) => ipcRenderer.invoke('timeline:reorder', events),
   },
 
   search: {
@@ -370,17 +362,6 @@ const api = {
     delete: (id: string) => ipcRenderer.invoke('dialogueSamples:delete', id),
   },
 
-  // Phase 9: Emotional Intelligence
-  chapterEmotions: {
-    getByChapter: (chapterId: string) => ipcRenderer.invoke('chapterEmotions:getByChapter', chapterId),
-    upsert: (data: any) => ipcRenderer.invoke('chapterEmotions:upsert', data),
-  },
-  sceneEmotions: {
-    getByChapter: (chapterId: string) => ipcRenderer.invoke('sceneEmotions:getByChapter', chapterId),
-    create: (data: { chapter_id: string; scene_description: string; primary_emotion: string; intensity: number }) => ipcRenderer.invoke('sceneEmotions:create', data),
-    delete: (id: string) => ipcRenderer.invoke('sceneEmotions:delete', id),
-  },
-
   // Phase 10: Continuity Engine
   continuityEvents: {
     getByChapter: (chapterId: string) => ipcRenderer.invoke('continuityEvents:getByChapter', chapterId),
@@ -392,16 +373,6 @@ const api = {
     create: (data: { chapter_id: string; warning_description: string; severity?: string }) => ipcRenderer.invoke('continuityWarnings:create', data),
     resolve: (id: string) => ipcRenderer.invoke('continuityWarnings:resolve', id),
     delete: (id: string) => ipcRenderer.invoke('continuityWarnings:delete', id),
-  },
-
-  // Phase 11: Style Intelligence
-  styleProfiles: {
-    getByBook: (bookId: string) => ipcRenderer.invoke('styleProfiles:getByBook', bookId),
-    upsert: (data: any) => ipcRenderer.invoke('styleProfiles:upsert', data),
-  },
-  chapterMetrics: {
-    getByChapter: (chapterId: string) => ipcRenderer.invoke('chapterMetrics:getByChapter', chapterId),
-    upsert: (data: any) => ipcRenderer.invoke('chapterMetrics:upsert', data),
   },
 
   // Phase 12: Relationship Intelligence

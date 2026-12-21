@@ -1,9 +1,0 @@
-declare module 'html-to-docx' {
-  const HTMLtoDOCX: (
-    htmlString: string,
-    headerHTMLString?: string | null,
-    documentOptions?: Record<string, unknown>,
-    footerHTMLString?: string | null
-  ) => Promise<Buffer | Uint8Array>
-  export default HTMLtoDOCX
-}

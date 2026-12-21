@@ -1,4 +1,5 @@
-import { supabase } from './supabase'
+import { isSupabaseConfigured, supabase } from './supabase'
+import { deleteImage } from './storageService'
 import { useUserStore } from '../stores/userStore'
 import { recordCloudSync, refreshPendingSync, useCloudSyncStore } from '../stores/cloudSyncStore'
 import { isLocalGuestId, isLocalGuestUser } from '../../../shared/localMode'
@@ -208,10 +209,11 @@ export async function syncNow(immediate = true): Promise<{ success: boolean; err
 }
 
 export function startCloudSyncScheduler() {
-  if (window.api.isMock) return
+  if (window.api.isMock || !isSupabaseConfigured) return
   let running = false
   async function tick() {
-    if (running || !navigator.onLine || isLocalGuestUser(useUserStore.getState().user)) return
+    const activeUser = useUserStore.getState().user
+    if (running || !navigator.onLine || !activeUser || isLocalGuestUser(activeUser)) return
     running = true
     try {
       await syncNow(false)
@@ -484,14 +486,12 @@ export const syncService = {
             
             // Clean up associated images from storage to save space
             if (['cloud_books', 'cloud_characters', 'cloud_locations'].includes(cloudTable)) {
-              import('./storageService').then(({ deleteImage }) => {
-                const typeMap: Record<string, 'books' | 'characters' | 'locations'> = {
-                  'cloud_books': 'books',
-                  'cloud_characters': 'characters',
-                  'cloud_locations': 'locations'
-                }
-                deleteImage(typeMap[cloudTable], task.entity_id, 'unknown').catch(() => {})
-              })
+              const typeMap: Record<string, 'books' | 'characters' | 'locations'> = {
+                'cloud_books': 'books',
+                'cloud_characters': 'characters',
+                'cloud_locations': 'locations'
+              }
+              deleteImage(typeMap[cloudTable], task.entity_id, 'unknown').catch(() => {})
             }
           } else {
             failed = true
@@ -530,10 +530,17 @@ export const syncService = {
           continue
         }
 
-        // Skip pushing books currently sitting in the local Recycle Bin
+        // Skip pushing books currently sitting in the local Recycle Bin (or children of soft-deleted books)
         if (task.entity_type === 'book' && localRow.deleted_at) {
           completed.push(...ids)
           continue
+        }
+        if (task.entity_type !== 'book' && typeof localRow.book_id === 'string') {
+          const parentBook = await window.api.database.getEntityRow({ entityType: 'book', entityId: localRow.book_id })
+          if (parentBook?.deleted_at) {
+            completed.push(...ids)
+            continue
+          }
         }
 
         const cloudRow = { ...localRow }
@@ -654,7 +661,7 @@ export const syncService = {
         { cloud: 'cloud_notes',       local: 'note',         labelField: 'title' },
         { cloud: 'cloud_codex',       local: 'codex',        labelField: 'title' },
         { cloud: 'cloud_wiki',        local: 'wiki',         labelField: 'title' },
-        { cloud: 'cloud_organizations', local: 'organizations', labelField: 'name' },
+        { cloud: 'cloud_organizations', local: 'organizations', labelField: 'title' },
         { cloud: 'cloud_world_rules', local: 'world_rules',  labelField: 'title' },
       ]
 
@@ -668,16 +675,18 @@ export const syncService = {
           const localRow = { ...cloudRow }
           delete localRow.owner_id   // cloud_books only, already handled
 
-          const result = await window.api.database.upsertCloudRow({ entityType: table.local, row: localRow })
-          if (result?.conflict) {
-            const label = cloudRow[table.labelField] || cloudRow.id
-            conflicts.push(`⚡ Conflict in "${label}" — both versions preserved`)
+          try {
+            const result = await window.api.database.upsertCloudRow({ entityType: table.local, row: localRow })
+            if (result?.conflict) {
+              const label = cloudRow[table.labelField] || cloudRow.id
+              conflicts.push(`⚡ Conflict in "${label}" — both versions preserved`)
+            }
+            totalPulled++
+          } catch (rowErr) {
+            console.warn(`[Sync] Skipping orphaned or invalid cloud row in ${table.cloud}:`, rowErr)
           }
-          totalPulled++
         }
       }
-
-      console.log(`[Sync] Pull complete. ${totalPulled} records, ${conflicts.length} conflicts.`)
 
       // ── 3. Pull Workspace State (Phase 4) ───────────────────────────────────
       const { data: wsData, error: wsError } = await supabase
@@ -700,7 +709,6 @@ export const syncService = {
               updated_at: wsData.updated_at || new Date().toISOString(),
             },
           })
-          console.log('[Sync] Workspace state restored from cloud')
         } finally {
           isApplyingCloudUpdate = false
         }
@@ -742,22 +750,18 @@ export const syncService = {
         'postgres_changes' as any,
         { event: '*', schema: 'public', table: t.cloud },
         (payload: any) => {
-          console.log(`[Realtime] ${payload.eventType} on ${t.cloud}`, payload)
           onRemoteChange(t.local, payload.new ?? payload.old, payload.eventType)
         }
       )
     }
 
-    this._realtimeChannel = channel.subscribe((status) => {
-      console.log('[Realtime] Status:', status)
-    })
+    this._realtimeChannel = channel.subscribe()
   },
 
   unsubscribeFromRealtime() {
     if (this._realtimeChannel) {
       supabase.removeChannel(this._realtimeChannel)
       this._realtimeChannel = null
-      console.log('[Realtime] Unsubscribed.')
     }
   },
 

@@ -6,7 +6,6 @@ import { ImagePlus, Save, Lock, Unlock, Loader2, Users } from 'lucide-react'
 import { useToastStore } from '../../stores/toastStore'
 import { cn } from '../../utils'
 import VoiceIntelligenceTab from './VoiceIntelligenceTab'
-import RelationshipIntelligenceTab from './RelationshipIntelligenceTab'
 import { uploadImage } from '../../services/storageService'
 import { ThemeFrameOverlay, ThemeMiniFlourish } from '../ui/ThemeFrameOverlay'
 
@@ -36,14 +35,6 @@ export default function CharacterManager({ entityId }: { entityId: string }) {
   // This means switching tabs and coming back preserves unsaved edits.
   const draft = drafts[entityId]
   const formData = draft ?? character ?? null
-
-  // When the character entity itself changes (e.g., renamed from sidebar),
-  // update the draft to reflect the new base — but only if there's no local draft yet.
-  useEffect(() => {
-    if (character && !drafts[entityId]) {
-      // No draft yet — no action needed; formData already points to `character`
-    }
-  }, [character?.id])
 
   const saving = useEditorSave(entityId, async (change: Record<string, unknown>) => {
     const original = useWorkspaceStore.getState().characters.find(item => item.id === entityId)
@@ -254,7 +245,11 @@ export default function CharacterManager({ entityId }: { entityId: string }) {
         ) : (
           <section className="space-y-4">
             <h1 className="font-serif text-2xl font-semibold">{formData.name || 'Unnamed Character'}</h1>
-            <VoiceIntelligenceTab characterId={entityId} />
+            <VoiceIntelligenceTab
+              characterId={entityId}
+              characterName={formData.name}
+              characterNickname={formData.nickname}
+            />
           </section>
         )}
         </div>

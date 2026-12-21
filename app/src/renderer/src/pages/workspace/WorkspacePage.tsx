@@ -17,8 +17,12 @@ function loadOptional<T>(request: Promise<T>, fallback: T): Promise<T> {
 
 export default function WorkspacePage() {
   const { bookId, chapterId } = useParams()
-  const { user, isFreshLogin } = useUserStore()
-  const { currentBook, activeTabId, tabs, panelState } = useWorkspaceStore()
+  const user = useUserStore(s => s.user)
+  const isFreshLogin = useUserStore(s => s.isFreshLogin)
+  const currentBook = useWorkspaceStore(s => s.currentBook)
+  const activeTabId = useWorkspaceStore(s => s.activeTabId)
+  const tabs = useWorkspaceStore(s => s.tabs)
+  const panelState = useWorkspaceStore(s => s.panelState)
   const openTabIds = JSON.stringify(tabs.map((tab) => tab.id))
   const navigate = useNavigate()
   const [isLoading, setIsLoading] = useState(true)
@@ -91,10 +95,6 @@ export default function WorkspacePage() {
       })
       story.setStoryBible(bible ?? null)
       story.setVerseTimelineEvents(verse)
-      story.setCharacterProfiles([])
-      story.setLocationProfiles([])
-      story.setOrganizationProfiles([])
-      story.setLoreEntries([])
 
       const state = useWorkspaceStore.getState()
       const cached = state.bookTabs[bookId]
@@ -128,19 +128,6 @@ export default function WorkspacePage() {
       })
       workspace.setTabs(restoredTabs)
       workspace.setActiveTabId(resolvedActiveTabId)
-
-      Promise.all([
-        Promise.all(characters.map((item) => window.api.characterProfiles.getByCharacter(item.id))),
-        Promise.all(locations.map((item) => window.api.locationProfiles.getByLocation(item.id))),
-        Promise.all(organizations.map((item) => window.api.organizationProfiles.getByOrganization(item.id))),
-        Promise.all(codex.map((item) => window.api.loreEntries.getByCodex(item.id)))
-      ]).then(([characterProfiles, locationProfiles, organizationProfiles, entries]) => {
-        if (useWorkspaceStore.getState().currentBook !== book) return
-        story.setCharacterProfiles(characterProfiles.flatMap((profile: any) => profile ? [profile] : []))
-        story.setLocationProfiles(locationProfiles.flatMap((profile: any) => profile ? [profile] : []))
-        story.setOrganizationProfiles(organizationProfiles.flatMap((profile: any) => profile ? [profile] : []))
-        story.setLoreEntries(entries.flatMap((entry: any) => entry ? [entry] : []))
-      }).catch((error: unknown) => console.error('Failed to load story profiles:', error))
     }
 
     load().catch((error: unknown) => {
@@ -154,13 +141,16 @@ export default function WorkspacePage() {
 
   useEffect(() => {
     if (!user || isLoading || !bookId || currentBook?.id !== bookId) return
-    window.api.editor.saveWorkspaceState({
-      userId: user.id,
-      currentBookId: bookId,
-      currentChapterId: activeTabId,
-      openTabs: JSON.parse(openTabIds) as string[],
-      panelState,
-    }).catch((error: unknown) => console.error('Failed to save workspace:', error))
+    const timer = setTimeout(() => {
+      window.api.editor.saveWorkspaceState({
+        userId: user.id,
+        currentBookId: bookId,
+        currentChapterId: activeTabId,
+        openTabs: JSON.parse(openTabIds) as string[],
+        panelState,
+      }).catch((error: unknown) => console.error('Failed to save workspace:', error))
+    }, 150)
+    return () => clearTimeout(timer)
   }, [user?.id, isLoading, bookId, currentBook?.id, activeTabId, openTabIds, panelState])
 
   if (isLoading || (bookId && currentBook && currentBook.id !== bookId)) {

@@ -196,7 +196,7 @@ export default function CloudSyncStatus({ online }: { online: boolean }) {
           </dl>
           <div className="mt-3 rounded-md border border-[hsl(var(--studio-edge))] bg-surface-900/50 p-2.5 text-[11px] leading-relaxed text-surface-300">
             <p className="font-medium text-surface-100">Sync coverage</p>
-            <p className="mt-1"><span className="font-medium text-surface-200">Synced to cloud:</span> Manuscripts, worldbuilding records, relationships, timeline, and non-secret preferences.</p>
+            <p className="mt-1"><span className="font-medium text-surface-200">Synced to cloud:</span> Manuscripts, worldbuilding records, and non-secret preferences (relationships &amp; timelines are included in full DB snapshots).</p>
             <p className="mt-1"><span className="font-medium text-surface-200">Local only (this device):</span> Painted map layers &amp; images, AI Chat history, and AI API keys (never uploaded).</p>
           </div>
           {online && failed && lastError && (

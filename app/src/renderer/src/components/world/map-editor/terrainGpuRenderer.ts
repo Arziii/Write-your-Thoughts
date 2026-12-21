@@ -1,6 +1,5 @@
 import { atlasHeight as widthCheck, atlasHeight, atlasWidth, toWorld } from './atlasPaths'
 import type { WorldPoint } from './atlasPaths'
-import type { TerrainTile } from './seamlessTerrain'
 import {
   coastDisplacementReach,
   featureBounds,

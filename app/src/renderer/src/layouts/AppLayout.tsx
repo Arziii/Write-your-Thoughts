@@ -34,7 +34,11 @@ function readStoredSidebarWidth(): number {
 }
 
 export default function AppLayout() {
-  const { panelState, focusMode, mapEditorFocused, currentBook, setPanelWidths } = useWorkspaceStore()
+  const panelState = useWorkspaceStore(state => state.panelState)
+  const focusMode = useWorkspaceStore(state => state.focusMode)
+  const mapEditorFocused = useWorkspaceStore(state => state.mapEditorFocused)
+  const currentBook = useWorkspaceStore(state => state.currentBook)
+  const setPanelWidths = useWorkspaceStore(state => state.setPanelWidths)
   const workspaceRoot = useMatch('/')
   const route = useMatch('/book/:bookId/*')
   const searchableBook = currentBook && (workspaceRoot || route?.params.bookId === currentBook.id)

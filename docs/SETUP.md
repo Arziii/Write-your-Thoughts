@@ -36,7 +36,7 @@ From `app/`:
 - **Unpacked Windows dry-run:** `npx electron-builder --win --x64 --dir` (outputs `app/dist/win-unpacked/`)
 - **Windows x64 NSIS installer:** `npm run dist:win` (outputs `app/dist/`)
 
-> **Windows SmartScreen (Unsigned Installer):** Prebuilt `1.0.0` Windows installers are not yet signed with a paid code-signing certificate, so Windows Defender SmartScreen will prompt *"Windows protected your PC"* / *"Unknown publisher"* on launch. Verify the installer's SHA-256 checksum in [Release Qualification](RELEASE_QUALIFICATION.md) before selecting **More info → Run anyway**, or run directly from source.
+> **Windows SmartScreen (Unsigned Installer):** Prebuilt Windows installers are not yet signed with a paid code-signing certificate, so Windows Defender SmartScreen will prompt *"Windows protected your PC"* / *"Unknown publisher"* on launch. Verify the installer's SHA-256 checksum in [Release Qualification](RELEASE_QUALIFICATION.md) before selecting **More info → Run anyway**, or run directly from source.
 
 The default MIT build uses installed System Voices for offline read aloud and excludes the optional Kokoro runtime. WAV export requires that runtime plus voice files; a voice-pack download alone cannot enable it. **Settings → Optional Tools** checks runtime and model presence separately and blocks downloads when the runtime is missing.
 
@@ -48,7 +48,7 @@ Copy [app/.env.example](../app/.env.example) to ignored `app/.env` and provide y
 
 ### Local AI & Image Generation (Opt-In)
 
-AI features are **off by default (AI-Free Mode)**. To opt in, open **Settings → AI & Providers** or **Settings → Optional Tools**:
+AI features are **off by default (AI-Free Mode)**. To opt in, open **Settings → AI & Models** or **Settings → Optional Tools**:
 
 - **Ollama / LM Studio:** Install from the official website, pull a local model, and test the loopback connection (`127.0.0.1` / `localhost`).
 - **ComfyUI (AI Chat images):** Install a local ComfyUI runtime and checkpoint, then configure **AI Chat → Image setup**.

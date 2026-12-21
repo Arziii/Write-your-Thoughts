@@ -65,6 +65,8 @@ let storyWikiModelMod
 let aiConfigMod
 let updaterSharedMod
 let updaterMainMod
+let chatStudioMod
+let aiServiceMod
 const openedExternalUrls = []
 const openedPaths = []
 let safeStorageAvailable = true
@@ -417,6 +419,20 @@ before(async () => {
       platform: 'node',
       format: 'cjs',
     }),
+    esbuild.build({
+      entryPoints: [join(appDir, 'src/renderer/src/services/chatStudio.ts')],
+      outfile: join(tmpRoot, 'chatStudio.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+    }),
+    esbuild.build({
+      entryPoints: [join(appDir, 'src/renderer/src/services/aiService.ts')],
+      outfile: join(tmpRoot, 'aiService.cjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+    }),
   ])
 
   const ipcHandlersForRelationships = new Map()
@@ -521,6 +537,8 @@ before(async () => {
   aiConfigMod = require(join(tmpRoot, 'aiConfig.cjs'))
   updaterSharedMod = require(join(tmpRoot, 'updaterShared.cjs'))
   updaterMainMod = require(join(tmpRoot, 'updaterMain.cjs'))
+  chatStudioMod = require(join(tmpRoot, 'chatStudio.cjs'))
+  aiServiceMod = require(join(tmpRoot, 'aiService.cjs'))
 })
 
 after(() => {
@@ -1381,7 +1399,6 @@ describe('BETA Smoke Suite', () => {
       join('components', 'world', 'CharacterManager.tsx'),
       join('components', 'world', 'LocationManager.tsx'),
       join('components', 'world', 'LocationSummaryPanel.tsx'),
-      join('components', 'world', 'RelationshipIntelligenceTab.tsx'),
       join('components', 'world', 'StoryIntelligenceView.tsx'),
       join('components', 'world', 'map-editor', 'MapDraftImportModal.tsx'),
       join('components', 'ui', 'SearchModal.tsx'),
@@ -3095,6 +3112,11 @@ describe('BETA Smoke Suite', () => {
     const voiceSrc = readFileSync(join(appDir, 'src/renderer/src/components/world/VoiceIntelligenceTab.tsx'), 'utf8')
     assert.doesNotMatch(voiceSrc, /Check your API key or try again\./)
     assert.match(voiceSrc, /Check your AI provider settings or try again\./)
+
+    const chatStudioSrc = readFileSync(join(appDir, 'src/renderer/src/pages/workspace/ChatStudioPage.tsx'), 'utf8')
+    assert.match(chatStudioSrc, /id="chat-ai-model-picker"/)
+    assert.match(chatStudioSrc, /id="chat-ai-provider-select"/)
+    assert.match(chatStudioSrc, /persistAiSelection/)
   })
 
   it('checks GitHub Releases updates safely, handles auto-update and fallback flows, and wires Settings -> Updates UI', async () => {
@@ -3278,5 +3300,232 @@ describe('BETA Smoke Suite', () => {
     assert.match(authBarSrc, /id="auth-titlebar-close"/)
     assert.match(releaseYml, /VITE_SUPABASE_URL:\s*\$\{\{\s*secrets\.VITE_SUPABASE_URL\s*\}\}/)
     assert.match(releaseYml, /VITE_SUPABASE_ANON_KEY:\s*\$\{\{\s*secrets\.VITE_SUPABASE_ANON_KEY\s*\}\}/)
+  })
+
+  it('builds budget-aware AI Chat book context and wires the Book Context picker', () => {
+    const sampleContext = {
+      book: {
+        id: 'book-1',
+        title: 'Untold Stories',
+        genre: 'Fantasy',
+        description: 'A quiet village hides an ancient secret beneath the salt marshes.',
+      },
+      chapters: [
+        {
+          id: 'ch-1',
+          title: 'The Lantern at Dusk',
+          chapter_order: 0,
+          content: '<h1>The Lantern at Dusk</h1><p>Mara stepped onto the pier &amp; listened to the tide.</p>',
+          word_count: 11,
+        },
+        {
+          id: 'ch-2',
+          title: 'Salt and Ash',
+          chapter_order: 1,
+          content: '<p>Beneath the pier, an iron bell tolled once.</p>',
+          word_count: 8,
+        },
+      ],
+      characters: [
+        {
+          name: 'Mara',
+          nickname: 'Lightkeeper',
+          age: '28',
+          personality: 'Quiet and observant',
+          goals: 'Protect the harbor',
+        },
+      ],
+      locations: [
+        {
+          name: 'Salt Marsh Pier',
+          description: 'Weathered planks stretching into fog.',
+        },
+      ],
+      focusChapterId: null,
+    }
+
+    const whole = chatStudioMod.buildBookContextText(sampleContext, 5800)
+    assert.equal(whole.truncated, false)
+    assert.ok(whole.text.includes('BOOK: Untold Stories'))
+    assert.ok(whole.text.includes('- Mara: aka Lightkeeper; Quiet and observant; Protect the harbor'))
+    assert.ok(whole.text.includes('- Salt Marsh Pier: Weathered planks stretching into fog.'))
+    assert.ok(whole.text.includes('Mara stepped onto the pier & listened to the tide.'))
+    assert.ok(whole.text.includes('Beneath the pier, an iron bell tolled once.'))
+    assert.ok(!whole.text.includes('<p>'), 'HTML tags must be stripped from chapter text')
+
+    // Focused single-chapter scope omits other chapters
+    const focused = chatStudioMod.buildBookContextText({ ...sampleContext, focusChapterId: 'ch-2' }, 5800)
+    assert.ok(focused.text.includes('Salt and Ash'))
+    assert.ok(focused.text.includes('an iron bell tolled once'))
+    assert.ok(!focused.text.includes('Mara stepped onto the pier'))
+
+    // Local AI budget strictly caps long manuscripts and marks truncated
+    const longChapter = '<p>' + 'The lantern burned through the long winter night. '.repeat(250) + '</p>'
+    const capped = chatStudioMod.buildBookContextText(
+      {
+        ...sampleContext,
+        chapters: [{ ...sampleContext.chapters[0], content: longChapter }],
+      },
+      1200
+    )
+    assert.equal(capped.truncated, true)
+    assert.ok(capped.text.length <= 1200, `Expected <= 1200 chars, got ${capped.text.length}`)
+
+    // Verify ChatStudioPage wires the Book Context picker and chapter scope selector
+    const chatPageSrc = readFileSync(join(appDir, 'src/renderer/src/pages/workspace/ChatStudioPage.tsx'), 'utf8')
+    assert.match(chatPageSrc, /id="chat-book-context-picker"/)
+    assert.match(chatPageSrc, /id="chat-book-chapter-scope"/)
+    assert.match(chatPageSrc, /replyInStudio\(\s*settings,\s*pending,\s*controller\.signal,\s*attachedBookContext/)
+  })
+
+  it('targets the selected character in AI Voice Analysis and wires the inline correction chat', () => {
+    const prompt = aiServiceMod.buildVoiceAnalysisPrompt({
+      characterName: 'Andrew Quelch',
+      characterNickname: 'Andy',
+      otherCharacterNames: ['Andrew Quelch', 'Lanz Marrow', 'Lara'],
+      storyContext: 'A quiet coastal town.',
+      currentPatterns: ['Uses filler words like umm'],
+      userCorrection: 'Those quotes belong to Lanz, not Andrew. Re-analyze Andrew only.',
+    })
+    assert.ok(prompt.includes('TARGET CHARACTER: Andrew Quelch (also known as "Andy")'))
+    assert.ok(prompt.includes('OTHER CHARACTERS IN THIS BOOK'))
+    assert.ok(prompt.includes('Lanz Marrow, Lara'))
+    assert.ok(prompt.includes('LATEST AUTHOR CORRECTION / INSTRUCTION'))
+    assert.ok(prompt.includes('Those quotes belong to Lanz, not Andrew'))
+
+    const voiceTabSrc = readFileSync(join(appDir, 'src/renderer/src/components/world/VoiceIntelligenceTab.tsx'), 'utf8')
+    const charMgrSrc = readFileSync(join(appDir, 'src/renderer/src/components/world/CharacterManager.tsx'), 'utf8')
+    assert.match(voiceTabSrc, /id="voice-ai-correction-chat"/)
+    assert.match(voiceTabSrc, /id="voice-ai-correction-input"/)
+    assert.match(voiceTabSrc, /id="voice-ai-correction-send"/)
+    assert.match(voiceTabSrc, /characterName:\s*resolvedName/)
+    assert.match(voiceTabSrc, /otherCharacterNames/)
+    assert.match(charMgrSrc, /characterName=\{formData\.name\}/)
+  })
+
+  it('tracks @-mentions in AI Chat (e.g. @chapter1), prioritizes referenced context, and wires autocomplete UI', () => {
+    // Active @-mention extraction
+    assert.deepEqual(chatStudioMod.extractActiveAtMention('check @chapter1', 15), {
+      start: 6,
+      end: 15,
+      query: 'chapter1',
+    })
+    assert.deepEqual(chatStudioMod.extractActiveAtMention('@', 1), { start: 0, end: 1, query: '' })
+    assert.equal(chatStudioMod.extractActiveAtMention('email@example.com', 17), null)
+
+    // Space-insensitive matching: @chapter1 -> Chapter 1 : Great Linen
+    const candidates = [
+      { kind: 'chapter', id: 'ch-1', label: 'Chapter 1 : Great Linen', subtitle: '1095 words · Chapter' },
+      { kind: 'chapter', id: 'ch-2', label: 'Chapter 2: Part-time Job', subtitle: '5 words · Chapter' },
+      { kind: 'character', id: 'c-1', label: 'Andrew Quelch', subtitle: 'Character' },
+      { kind: 'character', id: 'c-2', label: 'Lanz Marrow', subtitle: 'Character' },
+    ]
+    const chMatches = chatStudioMod.filterChatMentionCandidates(candidates, 'chapter1')
+    assert.equal(chMatches.length, 1)
+    assert.equal(chMatches[0].id, 'ch-1')
+
+    const charMatches = chatStudioMod.filterChatMentionCandidates(candidates, 'andrew')
+    assert.equal(charMatches[0].id, 'c-1')
+
+    // Mention context builder extracts exact chapter & character details within budget
+    const bookCtx = {
+      book: { id: 'b-1', title: 'The Untold Stories', genre: 'Fantasy', description: 'A quiet town.' },
+      chapters: [
+        { id: 'ch-1', title: 'Chapter 1 : Great Linen', chapter_order: 0, word_count: 12, content: '<p>Andrew opened the linen shop door.</p>' },
+        { id: 'ch-2', title: 'Chapter 2: Part-time Job', chapter_order: 1, word_count: 5, content: '<p>Lanz arrived late.</p>' },
+      ],
+      characters: [
+        { id: 'c-1', name: 'Andrew Quelch', nickname: 'Andy', personality: 'Calm and observant', goals: 'Keep the shop running' },
+      ],
+      locations: [],
+    }
+    const built = chatStudioMod.buildMentionContextText(
+      [
+        { kind: 'chapter', id: 'ch-1', label: 'Chapter 1 : Great Linen' },
+        { kind: 'character', id: 'c-1', label: 'Andrew Quelch' },
+      ],
+      bookCtx,
+      3000
+    )
+    assert.equal(built.truncated, false)
+    assert.ok(built.text.includes('REFERENCED STORY ITEMS'))
+    assert.ok(built.text.includes('[CHAPTER: Chapter 1 : Great Linen (12 words)]'))
+    assert.ok(built.text.includes('Andrew opened the linen shop door.'))
+    assert.ok(built.text.includes('[CHARACTER: Andrew Quelch]'))
+    assert.ok(!built.text.includes('Lanz arrived late'), 'Unmentioned chapters must not leak into mention-only block')
+
+    // Verify ChatStudioPage wires #chat-mention-menu and #chat-mention-pills
+    const chatPageSrc = readFileSync(join(appDir, 'src/renderer/src/pages/workspace/ChatStudioPage.tsx'), 'utf8')
+    assert.match(chatPageSrc, /id="chat-mention-menu"/)
+    assert.match(chatPageSrc, /id="chat-mention-pills"/)
+    assert.match(chatPageSrc, /extractActiveAtMention/)
+    assert.match(chatPageSrc, /filterChatMentionCandidates/)
+  })
+
+  it('enforces full-audit data integrity, sync safety, minification, and schema v2 fixes', async () => {
+    activeUserData = join(tmpRoot, 'ud-audit-fixes')
+    await dbMod.initDatabase()
+    const db = dbMod.getDb()
+
+    // 1. Schema version 2, new FK indexes, and duplicate book_maps index removed
+    const userVersion = dbMod.dbGet('PRAGMA user_version')?.user_version
+    assert.equal(userVersion, 2)
+    const indexNames = new Set(
+      dbMod.dbAll("SELECT name FROM sqlite_master WHERE type = 'index'").map((r) => String(r.name))
+    )
+    assert.ok(indexNames.has('idx_workspace_state_user_id'))
+    assert.ok(indexNames.has('idx_speech_patterns_character_id'))
+    assert.ok(indexNames.has('idx_dialogue_samples_character_id'))
+    assert.ok(indexNames.has('idx_book_maps_book_id'))
+    assert.ok(!indexNames.has('book_maps_by_book'), 'Duplicate legacy book_maps_by_book index should be dropped')
+
+    // Register real IPC handlers on a disposable map
+    const auditHandlers = new Map()
+    const fakeIpc = { handle: (ch, fn) => auditHandlers.set(ch, fn) }
+    booksIpcMod.registerBookHandlers(fakeIpc)
+    chaptersIpcMod.registerChapterHandlers(fakeIpc)
+    databaseIpcMod.registerDatabaseHandlers(fakeIpc)
+    const invoke = (ch, ...args) => auditHandlers.get(ch)({}, ...args)
+
+    // 2. Local-only guest chapter writes must NOT bloat sync_queue
+    db.run(`INSERT INTO users (id, email) VALUES ('local-guest', 'local@localhost')`)
+    db.run(`INSERT INTO users (id, email) VALUES ('u-cloud-audit', 'cloud@example.com')`)
+    const guestBook = await invoke('books:create', { userId: 'local-guest', title: 'Guest Draft' })
+    const guestChap = await invoke('chapters:create', { bookId: guestBook.id, title: 'Ch 1' })
+    await invoke('chapters:save', { id: guestChap.id, content: '<p>Draft text</p>', wordCount: 2 })
+    const guestQueueCount = Number(dbMod.dbGet('SELECT COUNT(*) AS c FROM sync_queue')?.c ?? 0)
+    assert.equal(guestQueueCount, 0, 'Local-only guest edits must not enqueue sync_queue rows')
+
+    // 3. Guest-to-Cloud migration removes empty local-guest user (keeping canAutoBackup true) and enqueues book + children
+    const mig = authMod.migrateGuestBooksInDb('u-cloud-audit')
+    assert.equal(mig.migratedBooks, 1)
+    assert.equal(await invoke('database:canAutoBackup', 'u-cloud-audit'), true)
+    const queuedAfterMig = dbMod.dbAll('SELECT entity_type, entity_id FROM sync_queue')
+    assert.ok(queuedAfterMig.some((r) => r.entity_type === 'book' && r.entity_id === guestBook.id))
+    assert.ok(queuedAfterMig.some((r) => r.entity_type === 'chapter' && r.entity_id === guestChap.id))
+
+    // 4. Soft-deleting a book clears pending child create/update sync_queue entries
+    await invoke('books:delete', guestBook.id)
+    const pendingChapAfterDelete = dbMod.dbAll(
+      `SELECT id FROM sync_queue WHERE entity_type = 'chapter' AND entity_id = ? AND operation IN ('create', 'update')`,
+      [guestChap.id]
+    )
+    assert.equal(pendingChapAfterDelete.length, 0)
+
+    // 5. database:deleteCloudRow removes locally without enqueueing an outbound delete
+    const cloudBook = await invoke('books:create', { userId: 'u-cloud-audit', title: 'Cloud Book' })
+    db.run('DELETE FROM sync_queue')
+    const delRes = await invoke('database:deleteCloudRow', { entityType: 'book', entityId: cloudBook.id })
+    assert.equal(delRes.deleted, true)
+    assert.equal(dbMod.dbGet('SELECT id FROM books WHERE id = ?', [cloudBook.id]), undefined)
+    assert.equal(Number(dbMod.dbGet('SELECT COUNT(*) AS c FROM sync_queue')?.c ?? 0), 0)
+
+    // 6. Verify build minification, ExportModal closed short-circuit, and no Realtime payload logging
+    const viteCfg = readFileSync(join(appDir, 'electron.vite.config.ts'), 'utf8')
+    const exportModalSrc = readFileSync(join(appDir, 'src/renderer/src/components/export/ExportModal.tsx'), 'utf8')
+    const syncSrc = readFileSync(join(appDir, 'src/renderer/src/services/syncService.ts'), 'utf8')
+    assert.match(viteCfg, /minify:\s*'esbuild'/)
+    assert.match(exportModalSrc, /if\s*\(!isOpen\s*\|\|\s*!book\)\s*return\s*null/)
+    assert.ok(!syncSrc.includes('[Realtime] ${payload.eventType}'), 'Private Realtime payloads must not be logged')
   })
 })

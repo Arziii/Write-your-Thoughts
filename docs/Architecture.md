@@ -13,16 +13,21 @@
 | Store | Responsibility |
 | --- | --- |
 | [workspaceStore](../app/src/renderer/src/stores/workspaceStore.ts) | Active book and chapter, tabs, entity lists, pane state, selection and drafts |
-| [userStore](../app/src/renderer/src/stores/userStore.ts) | Current user and settings |
+| [userStore](../app/src/renderer/src/stores/userStore.ts) | Current user, local profile, settings and guest-book migration count |
 | [cloudSyncStore](../app/src/renderer/src/stores/cloudSyncStore.ts) | Sync queue and backup status |
-| [storyBibleStore](../app/src/renderer/src/stores/storyBibleStore.ts) | Book reference data and AI context |
+| [storyBibleStore](../app/src/renderer/src/stores/storyBibleStore.ts) | Book reference data, verse timeline and AI context |
+| [themeStore](../app/src/renderer/src/stores/themeStore.ts) | Built-in/custom workspace themes, bookshelf styling and CSS tokens |
+| [grammarStore](../app/src/renderer/src/stores/grammarStore.ts) | Offline Harper dialect, ignored rules and custom dictionary |
+| [aiPreferencesStore](../app/src/renderer/src/stores/aiPreferencesStore.ts) | Opt-in AI-Free Mode toggle and originality notice acknowledgment |
+| [editorPrefsStore](../app/src/renderer/src/stores/editorPrefsStore.ts) | Paragraph indent, page width, smart typography and typewriter scroll |
+| [updaterStore](../app/src/renderer/src/stores/updaterStore.ts) | In-app GitHub Releases update state and banner dismissal |
 | [toastStore](../app/src/renderer/src/stores/toastStore.ts) | Feedback |
 
 ## Data flow
 
 The optional tutorial is hosted in `AppLayout`, using shared modal controls and existing navigation routes. Its static steps live in `shared/tutorial.ts`; `useTutorial` keeps versioned progress in profile-scoped renderer storage. It offers guidance and pauses before opening a screen, without creating records or invoking providers. **F1** opens/resumes it; **Ctrl+K** is suspended while the guide is open to avoid stacking dialogs.
 
-The desktop write path is UI → state or save hook → `window.api` → main IPC → SQLite or filesystem. `initDatabase` initializes local tables and legacy migrations. `dbRun` saves SQLite to disk. `dbRunQueuedEdit` can transact an entity update, a pending sync entry, and related writes. Renderer `syncService` separately pushes supported rows, pulls remote updates, and can upload or restore a SQLite snapshot. Map brush layers, cached sessions, and AI Chat use renderer storage. See [Database](Database.md) and [Data and sync](modules/DATA_AND_SYNC.md).
+The desktop write path is UI → state or save hook → `window.api` → main IPC → SQLite or filesystem. `initDatabase` initializes local tables and schema-versioned migrations (`PRAGMA user_version = 2`). `dbRun` saves SQLite to disk; `dbTransactionDeferred` coalesces rapid workspace-state writes via `scheduleSaveDb()`. `dbRunQueuedEdit` transacts an entity update, a pending sync entry (skipped in Local-Only Guest Mode), and related writes. Renderer `syncService` separately pushes supported rows, pulls remote updates, and can upload or restore a SQLite snapshot. Painted map brush layers live on disk under `<userData>/map-data/<mapId>.json`; cached UI preferences and AI Chat threads use renderer storage / IndexedDB. See [Database](Database.md) and [Data and sync](modules/DATA_AND_SYNC.md).
 
 ## Rendering and domain modules
 
@@ -32,4 +37,4 @@ The desktop write path is UI → state or save hook → `window.api` → main IP
 - [Workspace themes](modules/WORKSPACE_THEMES.md) covers the theme engine's chapter paper and Bookshelf treatments, appearance controls, and preview.
 - [AI and Story Intelligence](modules/AI_AND_STORY_INTELLIGENCE.md) covers provider selection, loopback requests, ComfyUI, analysis and local chat history.
 
-[electron.vite.config.ts](../app/electron.vite.config.ts) builds main, preload and renderer separately and allows the map asset source in dev. [Tailwind](../app/tailwind.config.js) and [PostCSS](../app/postcss.config.js) compile the renderer styles. Theme tokens and layout classes live in [index.css](../app/src/renderer/src/index.css). The [app TypeScript config](../app/tsconfig.json) references a composite [main/preload/shared project](../app/tsconfig.node.json) that emits to the dist directory.
+[electron.vite.config.ts](../app/electron.vite.config.ts) builds and minifies (`esbuild`) main, preload and renderer separately and allows the map asset source in dev. [Tailwind](../app/tailwind.config.js) and [PostCSS](../app/postcss.config.js) compile the renderer styles. Theme tokens and layout classes live in [index.css](../app/src/renderer/src/index.css). TypeScript checks the renderer via [tsconfig.json](../app/tsconfig.json) and main/preload/shared via [tsconfig.node.json](../app/tsconfig.node.json) (`noEmit: true`).

@@ -21,6 +21,9 @@ function injectRendererCspPlugin(): Plugin {
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
+    build: {
+      minify: 'esbuild',
+    },
     resolve: {
       alias: {
         '@main': resolve('src/main')
@@ -30,6 +33,7 @@ export default defineConfig({
   preload: {
     plugins: [externalizeDepsPlugin()],
     build: {
+      minify: 'esbuild',
       rollupOptions: {
         output: {
           format: 'cjs',
@@ -40,6 +44,10 @@ export default defineConfig({
   },
   renderer: {
     base: './',
+    build: {
+      minify: 'esbuild',
+      cssMinify: true,
+    },
     server: {
       fs: { allow: [searchForWorkspaceRoot(process.cwd()), resolve('../assets/maps')] }
     },
@@ -50,9 +58,5 @@ export default defineConfig({
       }
     },
     plugins: [react(), injectRendererCspPlugin()],
-    // Allow the WASM binary to be served from node_modules in dev mode
-    optimizeDeps: {
-      exclude: ['sql.js']
-    }
   }
 })

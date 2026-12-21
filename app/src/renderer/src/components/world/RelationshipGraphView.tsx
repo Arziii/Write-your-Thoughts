@@ -303,15 +303,13 @@ export default function RelationshipGraphView() {
   const didInitialFitRef = useRef(false)
   useEffect(() => {
     simRef.current.syncGraph(graphData.nodes, graphData.edges)
-    if (selectedNodeId && !simRef.current.nodeMap.has(selectedNodeId)) {
-      setSelectedNodeId(null)
-    }
+    setSelectedNodeId((prev) => (prev && !simRef.current.nodeMap.has(prev) ? null : prev))
     if (!didInitialFitRef.current && graphData.nodes.length > 0) {
       didInitialFitRef.current = true
       const timer = setTimeout(() => fitView(), 420)
       return () => clearTimeout(timer)
     }
-  }, [graphData, fitView, selectedNodeId])
+  }, [graphData, fitView])
 
   useEffect(() => {
     didInitialFitRef.current = false

@@ -1,5 +1,5 @@
 import { IpcMain } from 'electron'
-import { dbRunQueuedEdit, dbRun, dbGet, dbAll, dbTransaction } from '../database/init'
+import { dbRunQueuedEdit, dbRun, dbGet, dbAll, dbTransaction, isBookOwnedByLocalGuest, isEntityOwnedByLocalGuest } from '../database/init'
 import { v4 as uuidv4 } from 'uuid'
 
 export function registerChapterHandlers(ipcMain: IpcMain): void {
@@ -24,17 +24,20 @@ export function registerChapterHandlers(ipcMain: IpcMain): void {
     )
     const nextOrder = ((maxOrderRow?.max_order as number | null) ?? -1) + 1
 
+    const skipSync = isBookOwnedByLocalGuest(data.bookId)
     dbTransaction((database) => {
       database.run(
         `INSERT INTO chapters (id, book_id, title, content, word_count, chapter_order, created_at, updated_at)
          VALUES (?, ?, ?, '', 0, ?, ?, ?)`,
         [id, data.bookId, data.title, nextOrder, now, now]
       )
-      database.run(
-        `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
-         VALUES (?, 'chapter', ?, 'create', 'pending', ?)`,
-        [uuidv4(), id, now]
-      )
+      if (!skipSync) {
+        database.run(
+          `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
+           VALUES (?, 'chapter', ?, 'create', 'pending', ?)`,
+          [uuidv4(), id, now]
+        )
+      }
     })
     return dbGet('SELECT * FROM chapters WHERE id = ?', [id])
   })
@@ -53,13 +56,16 @@ export function registerChapterHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle('chapters:rename', async (_event, data: { id: string; title: string }) => {
     const now = new Date().toISOString()
+    const skipSync = isEntityOwnedByLocalGuest('chapter', data.id)
     dbTransaction((database) => {
       database.run('UPDATE chapters SET title = ?, updated_at = ?, synced = 0 WHERE id = ?', [data.title, now, data.id])
-      database.run(
-        `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
-         VALUES (?, 'chapter', ?, 'update', 'pending', ?)`,
-        [uuidv4(), data.id, now]
-      )
+      if (!skipSync) {
+        database.run(
+          `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
+           VALUES (?, 'chapter', ?, 'update', 'pending', ?)`,
+          [uuidv4(), data.id, now]
+        )
+      }
     })
     return dbGet('SELECT * FROM chapters WHERE id = ?', [data.id])
   })
@@ -89,12 +95,15 @@ export function registerChapterHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle('chapters:delete', async (_event, chapterId: string) => {
     const now = new Date().toISOString()
+    const skipSync = isEntityOwnedByLocalGuest('chapter', chapterId)
     dbTransaction((database) => {
-      database.run(
-        `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
-         VALUES (?, 'chapter', ?, 'delete', 'pending', ?)`,
-        [uuidv4(), chapterId, now]
-      )
+      if (!skipSync) {
+        database.run(
+          `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
+           VALUES (?, 'chapter', ?, 'delete', 'pending', ?)`,
+          [uuidv4(), chapterId, now]
+        )
+      }
       database.run('DELETE FROM chapters WHERE id = ?', [chapterId])
     })
     return { success: true }
@@ -102,6 +111,7 @@ export function registerChapterHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle('chapters:reorder', async (_event, chapters: Array<{ id: string; order: number }>) => {
     const now = new Date().toISOString()
+    const skipSync = chapters.length > 0 && isEntityOwnedByLocalGuest('chapter', chapters[0].id)
     dbTransaction((database) => {
       for (const ch of chapters) {
         database.run('UPDATE chapters SET chapter_order = ?, updated_at = ?, synced = 0 WHERE id = ?', [
@@ -109,11 +119,13 @@ export function registerChapterHandlers(ipcMain: IpcMain): void {
           now,
           ch.id,
         ])
-        database.run(
-          `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
-           VALUES (?, 'chapter', ?, 'update', 'pending', ?)`,
-          [uuidv4(), ch.id, now]
-        )
+        if (!skipSync) {
+          database.run(
+            `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
+             VALUES (?, 'chapter', ?, 'update', 'pending', ?)`,
+            [uuidv4(), ch.id, now]
+          )
+        }
       }
     })
     return { success: true }
@@ -133,13 +145,13 @@ export function registerChapterHandlers(ipcMain: IpcMain): void {
     const id = uuidv4()
     
     // Check if we need to prune old 'auto' snapshots to prevent SQLite bloat
+    const toDelete: string[] = []
     if (data.snapshotType === 'auto') {
       const autos = dbAll('SELECT id FROM chapter_versions WHERE chapter_id = ? AND snapshot_type = ? ORDER BY created_at DESC', [data.chapterId, 'auto'])
       if (autos.length >= 20) {
         // Keep only the newest 19, delete the rest
-        const toDelete = autos.slice(19).map((r: any) => r.id)
-        for (const delId of toDelete) {
-          dbRun('DELETE FROM chapter_versions WHERE id = ?', [delId])
+        for (const r of autos.slice(19) as Array<{ id: string }>) {
+          toDelete.push(r.id)
         }
       }
     }
@@ -166,19 +178,23 @@ export function registerChapterHandlers(ipcMain: IpcMain): void {
       values.push(data.snapshotType === 'auto' ? 'ai_polish' : 'manual')
     }
 
-    dbRun(
-      `INSERT INTO chapter_versions (${insertCols.join(', ')}) VALUES (${placeholders.join(', ')})`,
-      values
-    )
-
-    // If it's a milestone, queue it for cloud sync
-    if (data.snapshotType === 'milestone') {
-      dbRun(
-        `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
-         VALUES (?, 'chapter_version', ?, 'create', 'pending', ?)`,
-        [uuidv4(), id, now]
+    const skipSync = data.userId === 'local-guest' || isEntityOwnedByLocalGuest('chapter', data.chapterId)
+    dbTransaction((database) => {
+      for (const delId of toDelete) {
+        database.run('DELETE FROM chapter_versions WHERE id = ?', [delId])
+      }
+      database.run(
+        `INSERT INTO chapter_versions (${insertCols.join(', ')}) VALUES (${placeholders.join(', ')})`,
+        values
       )
-    }
+      if (data.snapshotType === 'milestone' && !skipSync) {
+        database.run(
+          `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
+           VALUES (?, 'chapter_version', ?, 'create', 'pending', ?)`,
+          [uuidv4(), id, now]
+        )
+      }
+    })
 
     return dbGet('SELECT * FROM chapter_versions WHERE id = ?', [id])
   })

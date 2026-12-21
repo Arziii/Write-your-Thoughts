@@ -81,8 +81,10 @@ export async function uploadImage(
     return encodeImageAsLocalDataUrl(file, maxLocalDim, jpegQuality)
   }
 
-  let ext = file.name.split('.').pop()?.toLowerCase() ?? 'jpg'
+  const ALLOWED_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'])
+  let ext = file.name.includes('.') ? (file.name.split('.').pop()?.toLowerCase() ?? 'jpg') : 'jpg'
   if (ext === 'jfif') ext = 'jpeg'
+  if (!ALLOWED_IMAGE_EXTS.has(ext)) ext = 'jpg'
   const path = `${session.user.id}/${type}/${entityId}.${ext}`
 
   try {

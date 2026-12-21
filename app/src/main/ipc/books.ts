@@ -99,6 +99,16 @@ export function registerBookHandlers(ipcMain: IpcMain): void {
       return { success: true }
     }
 
+    const childIdsToDequeue: Array<{ entityType: string; id: string }> = []
+    if (existingBook.user_id !== LOCAL_GUEST_USER_ID) {
+      for (const { entityType, tableName } of SYNC_CHILD_TABLES) {
+        const rows = dbAll(`SELECT id FROM ${tableName} WHERE book_id = ?`, [bookId]) as Array<{ id: string }>
+        for (const row of rows) {
+          childIdsToDequeue.push({ entityType, id: row.id })
+        }
+      }
+    }
+
     dbTransaction((database) => {
       database.run(
         'UPDATE books SET deleted_at = ?, updated_at = ?, synced = 0 WHERE id = ?',
@@ -109,6 +119,12 @@ export function registerBookHandlers(ipcMain: IpcMain): void {
           `DELETE FROM sync_queue WHERE entity_type = 'book' AND entity_id = ? AND status = 'pending' AND operation IN ('create', 'update')`,
           [bookId]
         )
+        for (const child of childIdsToDequeue) {
+          database.run(
+            `DELETE FROM sync_queue WHERE entity_type = ? AND entity_id = ? AND status = 'pending' AND operation IN ('create', 'update')`,
+            [child.entityType, child.id]
+          )
+        }
         database.run(
           `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at)
            VALUES (?, 'book', ?, 'delete', 'pending', ?)`,

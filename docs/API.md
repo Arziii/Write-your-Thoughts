@@ -6,11 +6,11 @@
 | --- | --- |
 | `window`, `system`, `auth`, `settings`, `updater` | Window and deep-link events, local account metadata, settings, and GitHub Releases updater (`getState`, `checkForUpdates`, `downloadUpdate`, `quitAndInstall`, `openReleases`, `onStatus`) |
 | `books`, `chapters`, `editor`, `comments`, `search` | Manuscript state, save, versions, search and annotations |
-| `database` | Queue and entity sync helpers, snapshot read and restore |
-| `maps`, `characters`, `locations`, `referencePages`, `entities` | Map metadata and pins, records, rich details and ordering |
+| `database`, `archive` | Queue and entity sync helpers (`upsertCloudRow`, `deleteCloudRow`), snapshot read/restore, and portable `.wyt` workspace archives |
+| `maps`, `characters`, `locations`, `referencePages`, `entities`, `relationships` | Map metadata/layers/pins, records, rich details, ordering, and character relationship graph data |
 | `notes`, `codex`, `wiki`, `organizations`, `worldRules`, `storyBible` | Worldbuilding operations. See the preload for related profile and analysis namespaces |
-| `timeline`, `timelineEvents`, `timelineSettings`, `verseTimeline` | Timeline, analysis, settings and the separate Verse timeline |
-| `export`, `kokoro`, `localAI`, `studioImages`, `plugins` | Main-only filesystem, voice, loopback services and partial plugin file support |
+| `timelineEvents`, `timelineSettings`, `verseTimeline` | Timeline, analysis, settings and the separate Verse timeline |
+| `export`, `themes`, `optionalTools`, `kokoro`, `localAI`, `studioImages`, `plugins` | Main-only exports, custom theme assets, optional runtime/model installers, voice synthesis, loopback AI, ComfyUI images, and plugin files |
 
 For example, `window.api.chapters.getByBook(bookId)` reads chapters and `window.api.chapters.save({ id, content, wordCount })` queues an edit through the desktop handler. Validate user-derived input in main. Keep renderer-facing callbacks removable and test genuine Electron when changing a native capability.
 

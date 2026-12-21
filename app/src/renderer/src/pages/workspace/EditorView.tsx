@@ -63,11 +63,19 @@ export default function EditorView() {
   const navigate = useNavigate()
   const aiEnabled = useAIPreferencesStore((state) => state.aiEnabled)
   const addToast = useToastStore((state) => state.addToast)
-  const {
-    activeTabId, activeChapter, tabs, chapters,
-    currentBook, addChapter, openTab, toggleRightPanel, setActiveRightPanel, setPanelWidths,
-    panelState, focusMode, mapEditorFocused
-  } = useWorkspaceStore()
+  const activeTabId = useWorkspaceStore((state) => state.activeTabId)
+  const activeChapter = useWorkspaceStore((state) => state.activeChapter)
+  const tabs = useWorkspaceStore((state) => state.tabs)
+  const chapters = useWorkspaceStore((state) => state.chapters)
+  const currentBook = useWorkspaceStore((state) => state.currentBook)
+  const addChapter = useWorkspaceStore((state) => state.addChapter)
+  const openTab = useWorkspaceStore((state) => state.openTab)
+  const toggleRightPanel = useWorkspaceStore((state) => state.toggleRightPanel)
+  const setActiveRightPanel = useWorkspaceStore((state) => state.setActiveRightPanel)
+  const setPanelWidths = useWorkspaceStore((state) => state.setPanelWidths)
+  const panelState = useWorkspaceStore((state) => state.panelState)
+  const focusMode = useWorkspaceStore((state) => state.focusMode)
+  const mapEditorFocused = useWorkspaceStore((state) => state.mapEditorFocused)
   const [wordCount, setWordCount] = useState(activeChapter?.word_count ?? 0)
   const [isExportOpen, setIsExportOpen] = useState(false)
   const [isCreatingChapter, setIsCreatingChapter] = useState(false)

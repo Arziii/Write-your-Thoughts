@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
 import {
   Sparkles, CheckCheck, X, Loader2, ChevronDown,
-  RotateCcw, Zap, AlignLeft, Maximize2, PanelRight, Copy, Trash2
+  Zap, AlignLeft, Maximize2, PanelRight, Trash2
 } from 'lucide-react'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
 import { useUserStore } from '../../stores/userStore'
 import { useToastStore } from '../../stores/toastStore'
 import { aiService } from '../../services/aiService'
 import { getAIConfigurationError, isLocalAIProvider } from '../../services/ai/configuration'
-import type { AIPolishResult, ChapterVersion, AIMode, AIBrainstormMessage } from '../../types'
+import type { AIPolishResult, AIMode, AIBrainstormMessage } from '../../types'
 import { useStoryBibleStore } from '../../stores/storyBibleStore'
-import { cn, formatDate } from '../../utils'
+import { cn } from '../../utils'
 import Modal from '../ui/Modal'
 import MessageActions from './MessageActions'
 import { sanitizeRichHtml } from '../../../../shared/htmlSanitizer'

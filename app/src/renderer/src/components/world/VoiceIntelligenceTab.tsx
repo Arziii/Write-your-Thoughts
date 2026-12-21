@@ -1,31 +1,49 @@
 import { useState, useEffect } from 'react'
 import { useStoryBibleStore } from '../../stores/storyBibleStore'
 import { useWorkspaceStore } from '../../stores/workspaceStore'
-import { Plus, Trash2, Save, Sparkles, RefreshCw } from 'lucide-react'
+import { Plus, Trash2, Save, Sparkles, RefreshCw, MessageSquare, Send } from 'lucide-react'
 import { useToastStore } from '../../stores/toastStore'
 import { useUserStore } from '../../stores/userStore'
 import { aiService } from '../../services/aiService'
 import { getAIConfigurationError } from '../../services/ai/configuration'
-import type { CharacterVoiceProfile, SpeechPattern, DialogueSample } from '../../types'
+import type { CharacterVoiceProfile } from '../../types'
 
 interface Props {
   characterId: string
+  characterName?: string
+  characterNickname?: string
 }
 
-export default function VoiceIntelligenceTab({ characterId }: Props) {
-  const { 
-    voiceProfiles, updateVoiceProfile,
+interface VoiceCorrectionMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export default function VoiceIntelligenceTab({ characterId, characterName, characterNickname }: Props) {
+  const {
+    updateVoiceProfile,
     speechPatterns, setSpeechPatterns, addSpeechPattern, removeSpeechPattern,
     dialogueSamples, setDialogueSamples, addDialogueSample, removeDialogueSample,
     storyBible
   } = useStoryBibleStore()
   const { addToast } = useToastStore()
   const { settings } = useUserStore()
-  const { chapters } = useWorkspaceStore()
+  const { chapters, characters } = useWorkspaceStore()
+
+  const activeCharacter = characters.find(c => c.id === characterId)
+  const resolvedName = (characterName || activeCharacter?.name || '').trim()
+  const resolvedNickname = (characterNickname || activeCharacter?.nickname || '').trim()
+  const otherCharacterNames = characters
+    .filter(c => c.id !== characterId && c.name?.trim())
+    .map(c => c.name.trim())
 
   const [profile, setProfile] = useState<CharacterVoiceProfile | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isRefining, setIsRefining] = useState(false)
+  const [correctionInput, setCorrectionInput] = useState('')
+  const [correctionMessages, setCorrectionMessages] = useState<VoiceCorrectionMessage[]>([])
 
   const [newPattern, setNewPattern] = useState('')
   const [newSample, setNewSample] = useState({ text: '', context: '' })
@@ -61,6 +79,8 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
         console.error(e)
       }
     }
+    setCorrectionMessages([])
+    setCorrectionInput('')
     loadData()
   }, [characterId])
 
@@ -84,7 +104,7 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
     }
   }
 
-  const handleAnalyzeWithAI = async () => {
+  const runVoiceAnalysis = async (userCorrection?: string) => {
     const configurationError = getAIConfigurationError(settings)
     if (!settings || configurationError) {
       addToast(configurationError ?? 'Open Settings to configure an AI provider.', 'warning')
@@ -100,18 +120,57 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
       return
     }
 
-    setIsAnalyzing(true)
+    const trimmedCorrection = userCorrection?.trim() || ''
+    const isCorrectionRun = Boolean(trimmedCorrection)
+    const existingPatterns = speechPatterns[characterId] || []
+    const existingSamples = dialogueSamples[characterId] || []
+
+    if (isCorrectionRun) {
+      setIsRefining(true)
+      setCorrectionInput('')
+      setCorrectionMessages(prev => [
+        ...prev,
+        { id: `u-${Date.now()}`, role: 'user', content: trimmedCorrection },
+      ])
+    } else {
+      setIsAnalyzing(true)
+    }
+
     try {
       const result = await aiService.analyzeVoice({
         content: allContent,
         storyContext: storyBible?.premise,
+        characterName: resolvedName || undefined,
+        characterNickname: resolvedNickname || undefined,
+        otherCharacterNames,
+        currentProfile: profile
+          ? {
+              vocabulary: profile.vocabulary,
+              sentence_length: profile.sentence_length,
+              formality: profile.formality,
+              personality: profile.personality,
+              mood: profile.mood,
+              emotional_state: profile.emotional_state,
+            }
+          : undefined,
+        currentPatterns: existingPatterns.map(p => p.pattern_description),
+        currentSamples: existingSamples.map(s => s.sample_text),
+        correctionHistory: correctionMessages.map(m => ({ role: m.role, content: m.content })),
+        userCorrection: trimmedCorrection || undefined,
         provider: settings.ai_provider as any,
-        apiKey: settings?.ai_api_key, providerSettings: settings?.ai_settings
+        apiKey: settings?.ai_api_key,
+        providerSettings: settings?.ai_settings,
       })
 
       // Guard against empty fallback data (means AI call failed silently)
       if (!result.vocabulary && !result.personality && !result.mood) {
         addToast('AI analysis returned no data. Check your AI provider settings or try again.', 'error')
+        if (isCorrectionRun) {
+          setCorrectionMessages(prev => [
+            ...prev,
+            { id: `a-${Date.now()}`, role: 'assistant', content: 'I could not extract an updated profile. Please check your AI provider settings or try rephrasing.' },
+          ])
+        }
         return
       }
 
@@ -129,25 +188,79 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
       const saved = await window.api.characterVoice.upsertProfile(updatedProfile)
       updateVoiceProfile(saved)
 
-      // Add speech patterns
-      for (const p of result.patterns || []) {
-        const added = await window.api.speechPatterns.create({ character_id: characterId, pattern_description: p })
-        addSpeechPattern(added)
+      // When correcting, replace previous patterns so misattributed traits don't linger
+      const nextPatterns = (result.patterns || []).map(p => String(p || '').trim()).filter(Boolean)
+      if (nextPatterns.length > 0) {
+        if (isCorrectionRun) {
+          for (const old of existingPatterns) {
+            await window.api.speechPatterns.delete(old.id)
+            removeSpeechPattern(characterId, old.id)
+          }
+        }
+        const existingPatternTexts = new Set(
+          (isCorrectionRun ? [] : existingPatterns).map(p => p.pattern_description.trim().toLowerCase())
+        )
+        for (const p of nextPatterns) {
+          if (existingPatternTexts.has(p.toLowerCase())) continue
+          const added = await window.api.speechPatterns.create({ character_id: characterId, pattern_description: p })
+          addSpeechPattern(added)
+        }
       }
 
-      // Add dialogue samples
-      for (const s of result.samples || []) {
-        const added = await window.api.dialogueSamples.create({ character_id: characterId, sample_text: s, context: 'AI Extracted' })
-        addDialogueSample(added)
+      // Replace previous AI-extracted dialogue samples while preserving user-added ones
+      const nextSamples = (result.samples || []).map(s => String(s || '').trim()).filter(Boolean)
+      if (nextSamples.length > 0) {
+        const aiExtractedSamples = existingSamples.filter(s => s.context === 'AI Extracted')
+        for (const old of aiExtractedSamples) {
+          await window.api.dialogueSamples.delete(old.id)
+          removeDialogueSample(characterId, old.id)
+        }
+        const keptSampleTexts = new Set(
+          existingSamples
+            .filter(s => s.context !== 'AI Extracted')
+            .map(s => s.sample_text.trim().toLowerCase())
+        )
+        for (const s of nextSamples) {
+          if (keptSampleTexts.has(s.toLowerCase())) continue
+          const added = await window.api.dialogueSamples.create({ character_id: characterId, sample_text: s, context: 'AI Extracted' })
+          addDialogueSample(added)
+        }
       }
 
-      addToast('Voice profile populated by AI!', 'success')
+      if (isCorrectionRun) {
+        const assistantNote =
+          result.reply?.trim() ||
+          `Updated ${resolvedName || 'this character'}'s voice profile, speech patterns, and dialogue samples using your correction.`
+        setCorrectionMessages(prev => [
+          ...prev,
+          { id: `a-${Date.now()}`, role: 'assistant', content: assistantNote },
+        ])
+        addToast('Voice profile refined from your correction!', 'success')
+      } else {
+        addToast(`Voice profile populated for ${resolvedName || 'character'}!`, 'success')
+      }
     } catch (e: any) {
       console.error(e)
-      addToast(e.message || 'AI analysis failed.', 'error')
+      const msg = e.message || 'AI analysis failed.'
+      addToast(msg, 'error')
+      if (isCorrectionRun) {
+        setCorrectionMessages(prev => [
+          ...prev,
+          { id: `a-${Date.now()}`, role: 'assistant', content: `Could not apply correction: ${msg}` },
+        ])
+      }
     } finally {
       setIsAnalyzing(false)
+      setIsRefining(false)
     }
+  }
+
+  const handleAnalyzeWithAI = () => runVoiceAnalysis()
+
+  const handleSubmitCorrection = (e?: React.FormEvent) => {
+    e?.preventDefault()
+    if (!correctionInput.trim() || isAnalyzing || isRefining) return
+    void runVoiceAnalysis(correctionInput)
   }
 
   const handleAddPattern = async () => {
@@ -173,10 +286,10 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
   const handleAddSample = async () => {
     if (!newSample.text.trim()) return
     try {
-      const added = await window.api.dialogueSamples.create({ 
-        character_id: characterId, 
-        sample_text: newSample.text, 
-        context: newSample.context 
+      const added = await window.api.dialogueSamples.create({
+        character_id: characterId,
+        sample_text: newSample.text,
+        context: newSample.context
       })
       addDialogueSample(added)
       setNewSample({ text: '', context: '' })
@@ -201,24 +314,93 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
 
   return (
     <>
-    <div className="space-y-8 animate-in fade-in duration-200">
-      
+    <div className="space-y-6 animate-in fade-in duration-200">
+
       {/* AI Banner */}
       <div className="bg-accent-950/40 border border-accent-800/50 rounded-lg p-4 flex items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-accent-300">AI Voice Analysis</p>
+          <p className="text-sm font-semibold text-accent-300">
+            AI Voice Analysis{resolvedName ? ` · ${resolvedName}` : ''}
+          </p>
           <p className="text-xs text-surface-400 mt-0.5">
-            AI will read <span className="text-accent-400 font-semibold">all {chapters.length} chapter(s)</span> and build this character's voice profile automatically.
+            AI will read <span className="text-accent-400 font-semibold">all {chapters.length} chapter(s)</span> and build {resolvedName || "this character"}'s voice profile automatically.
           </p>
         </div>
         <button
           onClick={handleAnalyzeWithAI}
-          disabled={isAnalyzing}
+          disabled={isAnalyzing || isRefining}
           className="flex-shrink-0 bg-accent-600 hover:bg-accent-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-colors"
         >
           {isAnalyzing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
           {isAnalyzing ? 'Analyzing whole story...' : 'AI Analyze'}
         </button>
+      </div>
+
+      {/* Inline AI Correction Chat */}
+      <div
+        id="voice-ai-correction-chat"
+        className="rounded-lg border border-[hsl(var(--studio-edge))] bg-surface-900/40 p-3 space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-surface-300">
+            <MessageSquare className="w-3.5 h-3.5 text-accent-400" />
+            <span>Correct or Guide AI</span>
+            <span className="font-normal text-surface-500">
+              — Tell the AI if it mixed up speakers or missed how {resolvedName || 'this character'} talks
+            </span>
+          </div>
+          {correctionMessages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setCorrectionMessages([])}
+              disabled={isRefining}
+              className="text-[11px] text-surface-400 hover:text-surface-200 transition-colors"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        {correctionMessages.length > 0 && (
+          <div className="max-h-40 overflow-y-auto space-y-2 pr-1">
+            {correctionMessages.map(msg => (
+              <div
+                key={msg.id}
+                className={
+                  msg.role === 'user'
+                    ? 'ml-8 rounded-lg bg-accent-600/15 border border-accent-600/30 px-3 py-1.5 text-xs text-surface-200'
+                    : 'mr-8 rounded-lg bg-surface-950/70 border border-[hsl(var(--studio-edge))] px-3 py-1.5 text-xs text-surface-300'
+                }
+              >
+                <span className="font-semibold text-[10px] uppercase tracking-wider text-surface-500 mr-1.5">
+                  {msg.role === 'user' ? 'You' : 'AI'}
+                </span>
+                {msg.content}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmitCorrection} className="flex items-center gap-2">
+          <input
+            id="voice-ai-correction-input"
+            type="text"
+            value={correctionInput}
+            onChange={e => setCorrectionInput(e.target.value)}
+            disabled={isAnalyzing || isRefining}
+            placeholder={`Correct the AI for ${resolvedName || 'this character'} (e.g. "Those quotes belong to another character, re-analyze ${resolvedName || 'this character'} only")…`}
+            className="flex-1 bg-surface-950 border border-[hsl(var(--studio-edge))] rounded-md px-3 py-1.5 text-sm text-surface-100 placeholder:text-surface-500 focus:outline-none focus:border-accent-500 disabled:opacity-60"
+          />
+          <button
+            id="voice-ai-correction-send"
+            type="submit"
+            disabled={isAnalyzing || isRefining || !correctionInput.trim()}
+            className="flex-shrink-0 bg-accent-600 hover:bg-accent-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors"
+          >
+            {isRefining ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+            {isRefining ? 'Refining...' : 'Refine'}
+          </button>
+        </form>
       </div>
 
       {/* Voice Profile Card */}
@@ -273,12 +455,12 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
             <h3 className="text-lg font-bold text-surface-100">Speech Patterns</h3>
             <p className="text-sm text-surface-400">Specific quirks or habits in their dialogue. Auto-extracted by AI or add manually.</p>
           </div>
-          
+
           <div className="flex gap-2 mb-4">
-            <input 
-              value={newPattern} 
-              onChange={e => setNewPattern(e.target.value)} 
-              placeholder="e.g. Always answers questions with a question." 
+            <input
+              value={newPattern}
+              onChange={e => setNewPattern(e.target.value)}
+              placeholder="e.g. Always answers questions with a question."
               className="flex-1 bg-surface-950 border border-[hsl(var(--studio-edge))] rounded-lg p-2 text-sm focus:outline-none focus:border-accent-500"
               onKeyDown={e => e.key === 'Enter' && handleAddPattern()}
             />
@@ -310,17 +492,17 @@ export default function VoiceIntelligenceTab({ characterId }: Props) {
           </div>
 
           <div className="space-y-2 mb-4">
-            <textarea 
-              value={newSample.text} 
-              onChange={e => setNewSample({ ...newSample, text: e.target.value })} 
-              placeholder="Type a quote or paste dialogue here..." 
+            <textarea
+              value={newSample.text}
+              onChange={e => setNewSample({ ...newSample, text: e.target.value })}
+              placeholder="Type a quote or paste dialogue here..."
               className="w-full bg-surface-950 border border-[hsl(var(--studio-edge))] rounded-lg p-2 text-sm focus:outline-none focus:border-accent-500 resize-none h-20"
             />
             <div className="flex gap-2">
-              <input 
-                value={newSample.context} 
-                onChange={e => setNewSample({ ...newSample, context: e.target.value })} 
-                placeholder="Context (optional)" 
+              <input
+                value={newSample.context}
+                onChange={e => setNewSample({ ...newSample, context: e.target.value })}
+                placeholder="Context (optional)"
                 className="flex-1 bg-surface-950 border border-[hsl(var(--studio-edge))] rounded-lg p-2 text-sm focus:outline-none focus:border-accent-500"
                 onKeyDown={e => e.key === 'Enter' && handleAddSample()}
               />

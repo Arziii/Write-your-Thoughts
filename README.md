@@ -7,7 +7,7 @@
 **A local-first, open-source desktop studio for novelists and worldbuilders.**  
 Draft manuscripts, organize story bibles, paint interactive fantasy maps, and export documents offline, with **zero forced AI**. Optional AI, cloud sync, and neural audio have separate setup requirements.
 
-[![Version](https://img.shields.io/badge/Version-1.1.2-2E5E3E?style=flat-square)](app/package.json)
+[![Version](https://img.shields.io/badge/Version-1.1.3-2E5E3E?style=flat-square)](app/package.json)
 [![Platform: Windows Only (x64)](https://img.shields.io/badge/Platform-Windows%20Only%20%28x64%29-0078D6?style=flat-square&logo=windows&logoColor=white)](#platform-support--windows-installer-notice)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3B6E8C?style=flat-square)](LICENSE)
 [![Electron 45](https://img.shields.io/badge/Electron-45.6-47848F?style=flat-square&logo=electron&logoColor=white)](app/package.json)
@@ -358,7 +358,7 @@ Write Your Thoughts ships with **9 crafted offline themes** in both **Light and 
 <details>
 <summary><strong>View all 9 built-in themes (18 Light &amp; Dark presets) and customization options</strong></summary>
 
-- **All 9 Built-In Themes (Light + Dark):** `Current Default`, `Ancient Chronicle`, `Dark Academia`, `Midnight Kingdom`, `Elven Sanctuary`, `Celestial Archive`, `Crimson Grimoire`, `Coastal Mist`, and `Minimal Writer`.
+- **All 9 Built-In Themes (Light + Dark):** `Current Default`, `Ancient Chronicle`, `Dark Academia`, `Midnight Kingdom`, `Elven Sanctuary`, `Celestial Archive`, `Crimson Empire`, `Oceanic Kingdom`, and `Minimal Writer`.
 - **Bundled Offline Typography:** Cinzel, Cormorant Garamond, Crimson Pro, DM Sans, Inter, JetBrains Mono, Lora, and Playfair Display — zero external font CDN calls.
 - **Per-Studio Personalization:** Custom paper background & typography overrides, independent **Map Studio Chrome Theme** (keeps your painted map terrain/ocean colors untouched), 3D Bookshelf frame styles (`Global Theme`, `Warm Oak`, `Dark Walnut`, `Studio Minimal`, `Slate & Glass`), Spines vs. Covers bookshelf view, and full JSON theme import/export.
 

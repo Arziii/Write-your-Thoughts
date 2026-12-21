@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, Loader2, BookOpen } from 'lucide-react'
+import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { authService } from '../../services/authService'
 import LogoImage from '../../assets/Logo.ico'
 import LoginBg from '../../assets/Login.png'
-import { useToastStore } from '../../stores/toastStore'
 
 export default function RegisterPage() {
   const [displayName, setDisplayName] = useState('')
@@ -34,7 +33,7 @@ export default function RegisterPage() {
       const data = await authService.signUp(email, password, displayName)
       // Supabase returns session=null if email confirmation is required
       if (!data?.session) {
-        navigate('/verify-email')
+        navigate('/verify-email', { state: { email } })
       } else {
         // If email confirmation is off, they are logged in directly
         navigate('/')

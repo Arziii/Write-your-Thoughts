@@ -468,16 +468,25 @@ export default function ParchmentMapTools({ mapId, hasImage, focused, mapName, i
   const isErasing = tool === 'Eraser brush'
   const paintsWater = isErasing || tool === 'Water brush' || (((tool === 'Land brush' && !biomeLock) || tool === 'Shape brush' || tool === 'Edge brush') && subtract)
   const isSmartBrush = tool === 'Land brush' && !paintsWater && smartTerrain
-  const recentTextures = [...new Set((features ?? []).flatMap(feature => feature.brush?.terrain ? [resolveTerrainName(feature.brush.terrain)] : []).reverse())].slice(0, 5)
+  const recentTextures = useMemo(
+    () => [...new Set((features ?? []).flatMap(feature => feature.brush?.terrain ? [resolveTerrainName(feature.brush.terrain)] : []).reverse())].slice(0, 5),
+    [features]
+  )
   const hasTerrain = features !== null
-  const textureKeys = JSON.stringify([...new Set([resolveTerrainName(terrainName), waterName, ...(features ?? []).flatMap(feature => [
-    ...(!feature.hidden && feature.brush?.terrain ? [resolveTerrainName(feature.brush.terrain)] : []),
-    ...(!feature.hidden && feature.brush?.water ? [feature.brush.water] : []),
-  ])])].filter(Boolean).sort())
-  const surfaceKeys = JSON.stringify([...new Set((features ?? []).flatMap(feature => {
-    const settings = surfaceSettings(feature.brush)
-    return settings && !feature.hidden ? [terrainSurfaceKey(settings)] : []
-  }))].sort())
+  const textureKeys = useMemo(
+    () => JSON.stringify([...new Set([resolveTerrainName(terrainName), waterName, ...(features ?? []).flatMap(feature => [
+      ...(!feature.hidden && feature.brush?.terrain ? [resolveTerrainName(feature.brush.terrain)] : []),
+      ...(!feature.hidden && feature.brush?.water ? [feature.brush.water] : []),
+    ])])].filter(Boolean).sort()),
+    [terrainName, waterName, features]
+  )
+  const surfaceKeys = useMemo(
+    () => JSON.stringify([...new Set((features ?? []).flatMap(feature => {
+      const settings = surfaceSettings(feature.brush)
+      return settings && !feature.hidden ? [terrainSurfaceKey(settings)] : []
+    }))].sort()),
+    [features]
+  )
 
   useEffect(() => acquireTerrainPrepWorker(), [])
 

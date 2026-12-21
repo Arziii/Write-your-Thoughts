@@ -176,6 +176,9 @@ export function parseZipBuffer(buffer: Uint8Array): Map<string, Buffer> {
     const extraLen = buf.readUInt16LE(cursor + 30)
     const commentLen = buf.readUInt16LE(cursor + 32)
     const localOffset = buf.readUInt32LE(cursor + 42)
+    if (cursor + 46 + nameLen + extraLen + commentLen > cdOffset + cdSize) {
+      throw new Error('Invalid archive: central directory entry exceeds directory bounds.')
+    }
     const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8')
     cursor += 46 + nameLen + extraLen + commentLen
 
@@ -677,11 +680,16 @@ export async function restoreWorkspaceArchiveFromBuffer(
       restoredBooks = Number(countRow?.count ?? 0)
     }
 
-    // 4. Commit sidecar files into live userData directories
+    // 4. Commit sidecar files into live userData directories (clearing stale pre-restore sidecars first;
+    //    existingSidecars was already snapshotted above for atomic rollback on failure)
     const themesDir = join(userDataPath, 'themes')
     const themeAssetsDir = join(themesDir, 'assets')
     const mapDataDir = join(userDataPath, 'map-data')
     const mapImagesDir = join(userDataPath, 'map-images')
+
+    rmSync(themesDir, { recursive: true, force: true })
+    rmSync(mapDataDir, { recursive: true, force: true })
+    rmSync(mapImagesDir, { recursive: true, force: true })
 
     if (stagedCustomThemes || stagedThemeAssets.length > 0) {
       mkdirSync(themeAssetsDir, { recursive: true })

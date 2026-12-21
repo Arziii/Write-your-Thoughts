@@ -202,11 +202,6 @@ body {
   font-weight: 600;
 }
 
-.studio-chapter-header {
-  background: hsl(var(--studio-header));
-  border-bottom: 1px solid hsl(var(--studio-edge));
-}
-
 .studio-chapter-toolbar {
   background: hsl(var(--studio-toolbar));
   border-bottom: 1px solid hsl(var(--studio-edge));
@@ -828,7 +823,7 @@ body {
   position: relative;
 }
 
-:root:not([data-frame-style='none']) .theme-page-header::after,
+:root:not([data-frame-style='none']) .theme-page-header,
 :root:not([data-frame-style='none']) .studio-chapter-toolbar {
   border-bottom-color: hsl(var(--theme-secondary) / 0.32);
 }
@@ -1137,27 +1132,6 @@ body {
   outline-offset: 2px;
 }
 
-.reference-field-group {
-  container-type: inline-size;
-}
-
-.reference-field-row {
-  display: grid;
-  gap: 0.5rem;
-  align-items: start;
-}
-
-@container (min-width: 35rem) {
-  .reference-field-row {
-    grid-template-columns: 9rem minmax(0, 1fr);
-    gap: 1rem;
-  }
-
-  .reference-field-row > :first-child {
-    padding-top: 0.4rem;
-  }
-}
-
 .reference-growing-field {
   display: grid;
   min-width: 0;
@@ -1218,21 +1192,21 @@ body {
 .ProseMirror li { margin-bottom: 0.25em; }
 
 .ProseMirror blockquote {
-  border-left: 3px solid hsl(214, 84%, 55%);
+  border-left: 3px solid hsl(var(--accent-500));
   padding-left: 1em;
   margin: 0 0 1em 0;
-  color: hsl(220, 8%, 48%);
+  color: hsl(var(--studio-muted));
   font-style: italic;
 }
 
 .ProseMirror hr {
   border: none;
-  border-top: 1px solid hsl(220, 10%, 82%);
+  border-top: 1px solid hsl(var(--studio-edge));
   margin: 2em 0;
 }
 
 .ProseMirror code {
-  background: hsl(220, 15%, 95%);
+  background: hsl(var(--surface-850));
   padding: 0.1em 0.3em;
   border-radius: 3px;
   font-family: 'JetBrains Mono', monospace;
@@ -1241,16 +1215,11 @@ body {
 
 /* Placeholder */
 .ProseMirror p.is-editor-empty:first-child::before {
-  color: hsl(220, 8%, 65%);
+  color: hsl(var(--studio-muted));
   content: attr(data-placeholder);
   float: left;
   height: 0;
   pointer-events: none;
-}
-
-/* ── Focus Mode ───────────────────────────────────────────────────── */
-.focus-mode-overlay {
-  transition: opacity 0.3s ease;
 }
 
 /* ── Transitions ──────────────────────────────────────────────────── */
@@ -1266,28 +1235,9 @@ body {
   box-shadow: 0 2px 8px hsl(var(--studio-shadow) / 0.07);
 }
 
-/* ── Diff highlight ───────────────────────────────────────────────── */
-.diff-added {
-  background: rgba(34, 197, 94, 0.15);
-  text-decoration: none;
-}
-.diff-removed {
-  background: rgba(239, 68, 68, 0.15);
-  text-decoration: line-through;
-  color: hsl(0, 60%, 60%);
-}
-
 /* ── Toast ────────────────────────────────────────────────────────── */
 .toast-enter {
   animation: slideUp 0.25s ease-out forwards;
-}
-.toast-exit {
-  animation: fadeOut 0.2s ease-in forwards;
-}
-
-@keyframes fadeOut {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(10px); }
 }
 
 /* ── Comment Marks ────────────────────────────────────────────────── */

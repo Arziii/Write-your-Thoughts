@@ -9,11 +9,18 @@ Run from `app/`:
 ```bash
 npm run lint        # ESLint (--max-warnings 0)
 npm run typecheck   # tsc --noEmit && tsc -p tsconfig.node.json --noEmit
-npm test            # node --test tests/smoke.test.mjs (103 tests across 9 suites)
+npm test            # node --test tests/smoke.test.mjs (107 tests across 9 suites)
 npm run build       # electron-vite build
 node scripts/benchmark-map-studio.mjs --verify-gpu  # Map Studio frame/latency/GPU parity check
 node scripts/qualify-windows-beta.mjs  # Novel-scale 60ch/100k+ word, recovery, .wyt & export check
 ```
+
+## 2026-12-21 — Full Application Audit, Packaging/Performance Optimization & AI Upgrades
+
+- Added regression tests in [smoke.test.mjs](../app/tests/smoke.test.mjs) covering:
+  - Full-audit fixes: SQLite schema v2 (`PRAGMA user_version = 2`), 7 new FK/hot-path indexes and duplicate `book_maps_by_book` removal, local-only guest writes skipping `sync_queue`, Guest-to-Cloud migration cleaning up `local-guest` (preserving `database:canAutoBackup`) and enqueueing migrated books/chapters, `books:delete` dequeuing child sync jobs, non-echoing `database:deleteCloudRow`, `esbuild` minification config, `ExportModal` closed-state short-circuit, and removal of production Realtime payload logging.
+  - AI Chat & Voice Intelligence upgrades: `buildBookContextText`, `extractActiveAtMention` / `filterChatMentionCandidates` / `buildMentionContextText`, `buildVoiceAnalysisPrompt`, and UI wiring across `ChatStudioPage.tsx`, `VoiceIntelligenceTab.tsx`, and `CharacterManager.tsx`.
+- Verified from `app/` with `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd test` (**107 passed, 9 suites, 0 failed/skipped**), and `npm.cmd run build` (plus `npm.cmd install --package-lock-only --offline` with 0 vulnerabilities).
 
 ## 2026-12-21 — Auth window controls & release workflow Supabase secrets
 

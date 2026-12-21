@@ -273,6 +273,57 @@ export function dbTransaction<T>(fn: (database: Database) => T): T {
   }
 }
 
+/** Execute multiple statements atomically inside a single SQLite transaction with a coalesced disk write. */
+export function dbTransactionDeferred<T>(fn: (database: Database) => T, delayMs = 150): T {
+  const database = getDb()
+  database.run('BEGIN')
+  try {
+    const result = fn(database)
+    database.run('COMMIT')
+    scheduleSaveDb(delayMs)
+    return result
+  } catch (error) {
+    try {
+      database.run('ROLLBACK')
+    } catch {
+      // Ignore rollback error if transaction already aborted
+    }
+    throw error
+  }
+}
+
+const SYNC_ENTITY_BOOK_TABLES: Record<string, string> = {
+  chapter: 'chapters',
+  character: 'characters',
+  location: 'locations',
+  note: 'notes',
+  codex: 'codex',
+  wiki: 'wiki',
+  organizations: 'organizations',
+  world_rules: 'world_rules',
+}
+
+/** Returns true when the given book is owned by the local-only guest profile (no cloud sync). */
+export function isBookOwnedByLocalGuest(bookId: string | null | undefined): boolean {
+  if (!bookId) return false
+  const row = dbGet('SELECT user_id FROM books WHERE id = ?', [bookId])
+  return row?.user_id === 'local-guest'
+}
+
+/** Returns true when a syncable entity belongs to the local-only guest profile. */
+export function isEntityOwnedByLocalGuest(entityType: string, entityId: string): boolean {
+  if (!entityId) return false
+  if (entityType === 'book') return isBookOwnedByLocalGuest(entityId)
+  if (entityType === 'workspace_state') return entityId === 'local-guest'
+  const tableName = SYNC_ENTITY_BOOK_TABLES[entityType]
+  if (!tableName) return false
+  const row = dbGet(
+    `SELECT b.user_id FROM ${tableName} e JOIN books b ON b.id = e.book_id WHERE e.id = ?`,
+    [entityId]
+  )
+  return row?.user_id === 'local-guest'
+}
+
 // ── Thin helpers that mimic better-sqlite3's synchronous API ────────
 
 /** Run a statement with no return value, then auto-save */
@@ -283,6 +334,7 @@ export function dbRun(sql: string, params?: unknown[]): void {
 }
 
 export function dbRunQueuedEdit(sql: string, params: unknown[], entityType: string, entityId: string, now: string, writeRelated?: () => void): void {
+  const skipSyncQueue = isEntityOwnedByLocalGuest(entityType, entityId)
   const database = getDb()
   database.run('BEGIN')
   try {
@@ -291,8 +343,10 @@ export function dbRunQueuedEdit(sql: string, params: unknown[], entityType: stri
       database.run('ROLLBACK')
       return
     }
-    database.run("DELETE FROM sync_queue WHERE entity_type = ? AND entity_id = ? AND status = 'pending' AND operation != 'delete'", [entityType, entityId])
-    database.run("INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at) VALUES (?, ?, ?, 'update', 'pending', ?)", [randomUUID(), entityType, entityId, now])
+    if (!skipSyncQueue) {
+      database.run("DELETE FROM sync_queue WHERE entity_type = ? AND entity_id = ? AND status = 'pending' AND operation != 'delete'", [entityType, entityId])
+      database.run("INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at) VALUES (?, ?, ?, 'update', 'pending', ?)", [randomUUID(), entityType, entityId, now])
+    }
     writeRelated?.()
     database.run('COMMIT')
   } catch (error) {
@@ -353,7 +407,8 @@ export async function initDatabase(): Promise<void> {
     db = null
   }
 
-  if (existsSync(dbPath)) {
+  const dbExisted = existsSync(dbPath)
+  if (dbExisted) {
     createDailyBackupIfNeeded(dbPath)
     const fileBuffer = readFileSync(dbPath)
     db = new SQL.Database(fileBuffer)
@@ -362,14 +417,20 @@ export async function initDatabase(): Promise<void> {
   }
 
   db.run('PRAGMA foreign_keys = ON')
-  createTables()
-  saveDb()
+  const schemaChanged = createTables()
+  if (!dbExisted || schemaChanged) {
+    saveDb()
+  }
 }
 
 // ── Schema ────────────────────────────────────────────────────────────
 
-function createTables(): void {
+const CURRENT_SCHEMA_VERSION = 2
+
+function createTables(): boolean {
   const database = getDb()
+  const versionRow = dbGet('PRAGMA user_version')
+  const existingVersion = Number(versionRow?.user_version ?? 0)
 
   database.run(`
     CREATE TABLE IF NOT EXISTS users (
@@ -515,7 +576,6 @@ function createTables(): void {
       name TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS book_maps_by_book ON book_maps(book_id);
     CREATE TABLE IF NOT EXISTS map_pins (
       map_id TEXT NOT NULL REFERENCES book_maps(id) ON DELETE CASCADE,
       location_id TEXT NOT NULL REFERENCES locations(id) ON DELETE CASCADE,
@@ -983,80 +1043,82 @@ function createTables(): void {
     )
   `)
 
-  // Migrations for existing databases
-  try {
-    database.run(`ALTER TABLE settings ADD COLUMN ai_settings TEXT DEFAULT '{}'`)
-  } catch (e) {
-    // Column might already exist
-  }
-
-  try {
-    database.run(`ALTER TABLE settings ADD COLUMN ai_style_prompt TEXT DEFAULT ''`)
-  } catch (e) {
-    // Column might already exist
-  }
-  
-  try {
-    database.run(`ALTER TABLE settings ADD COLUMN preserve_formatting INTEGER DEFAULT 0`)
-  } catch (e) {
-    // Column might already exist
-  }
-
-  try {
-    database.run(`ALTER TABLE books ADD COLUMN author_name TEXT DEFAULT ''`)
-  } catch (e) {
-    // Column might already exist
-  }
-
-  try {
-    database.run(`ALTER TABLE books ADD COLUMN deleted_at TEXT DEFAULT NULL`)
-  } catch (e: any) {
-    if (!e?.message?.includes('duplicate column name')) {
-      console.error('Migration error adding books.deleted_at:', e)
-    }
-  }
-
-  // Phase 13 Migrations for timeline_events
-  try {
-    database.run(`ALTER TABLE timeline_events ADD COLUMN story_day INTEGER DEFAULT 1`)
-  } catch (e: any) {
-    if (!e.message.includes('duplicate column name')) {
-      console.error('Migration error adding story_day:', e)
-    }
-  }
-  
-  try {
-    database.run(`ALTER TABLE timeline_events ADD COLUMN chapter_id TEXT`)
-  } catch (e: any) {
-    if (!e.message.includes('duplicate column name')) {
-      console.error('Migration error adding chapter_id:', e)
-    }
-  }
-
-  try {
-    database.run(`ALTER TABLE timeline_events ADD COLUMN characters_involved TEXT`)
-  } catch (e: any) {
-    if (!e.message.includes('duplicate column name')) {
-      console.error('Migration error adding characters_involved:', e)
-    }
-  }
-
-  try {
-    database.run(`ALTER TABLE timeline_events ADD COLUMN duration_days INTEGER DEFAULT 1`)
-  } catch (e: any) {
-    if (!e.message.includes('duplicate column name')) {
-      console.error('Migration error adding duration_days:', e)
-    }
-  }
-
-  // Phase 15 Migrations for sort_order
-  const tablesWithSortOrder = ['codex', 'characters', 'locations', 'notes', 'organizations', 'world_rules', 'wiki']
-  for (const table of tablesWithSortOrder) {
+  // Migrations for existing databases (only run when upgrading from older schema versions)
+  if (existingVersion < CURRENT_SCHEMA_VERSION) {
     try {
-      database.run(`ALTER TABLE ${table} ADD COLUMN sort_order INTEGER DEFAULT 0`)
+      database.run(`ALTER TABLE settings ADD COLUMN ai_settings TEXT DEFAULT '{}'`)
+    } catch {
+      // Column might already exist
+    }
+
+    try {
+      database.run(`ALTER TABLE settings ADD COLUMN ai_style_prompt TEXT DEFAULT ''`)
+    } catch {
+      // Column might already exist
+    }
+
+    try {
+      database.run(`ALTER TABLE settings ADD COLUMN preserve_formatting INTEGER DEFAULT 0`)
+    } catch {
+      // Column might already exist
+    }
+
+    try {
+      database.run(`ALTER TABLE books ADD COLUMN author_name TEXT DEFAULT ''`)
+    } catch {
+      // Column might already exist
+    }
+
+    try {
+      database.run(`ALTER TABLE books ADD COLUMN deleted_at TEXT DEFAULT NULL`)
     } catch (e: any) {
-      if (!e.message.includes('duplicate column name')) {
-        console.error(`Migration error adding sort_order to ${table}:`, e)
+      if (!e?.message?.includes('duplicate column name')) {
+        console.error('Migration error adding books.deleted_at:', e)
+      }
+    }
+
+    // Phase 13 Migrations for timeline_events
+    try {
+      database.run(`ALTER TABLE timeline_events ADD COLUMN story_day INTEGER DEFAULT 1`)
+    } catch (e: any) {
+      if (!e?.message?.includes('duplicate column name')) {
+        console.error('Migration error adding story_day:', e)
+      }
+    }
+
+    try {
+      database.run(`ALTER TABLE timeline_events ADD COLUMN chapter_id TEXT`)
+    } catch (e: any) {
+      if (!e?.message?.includes('duplicate column name')) {
+        console.error('Migration error adding chapter_id:', e)
+      }
+    }
+
+    try {
+      database.run(`ALTER TABLE timeline_events ADD COLUMN characters_involved TEXT DEFAULT '[]'`)
+    } catch (e: any) {
+      if (!e?.message?.includes('duplicate column name')) {
+        console.error('Migration error adding characters_involved:', e)
+      }
+    }
+
+    try {
+      database.run(`ALTER TABLE timeline_events ADD COLUMN duration_days INTEGER DEFAULT 1`)
+    } catch (e: any) {
+      if (!e?.message?.includes('duplicate column name')) {
+        console.error('Migration error adding duration_days:', e)
+      }
+    }
+
+    // Phase 15 Migrations for sort_order
+    const tablesWithSortOrder = ['codex', 'characters', 'locations', 'notes', 'organizations', 'world_rules', 'wiki']
+    for (const table of tablesWithSortOrder) {
+      try {
+        database.run(`ALTER TABLE ${table} ADD COLUMN sort_order INTEGER DEFAULT 0`)
+      } catch (e: any) {
+        if (!e?.message?.includes('duplicate column name')) {
+          console.error(`Migration error adding sort_order to ${table}:`, e)
+        }
       }
     }
   }
@@ -1119,7 +1181,7 @@ function createTables(): void {
   try {
     database.run(`ALTER TABLE chapter_versions ADD COLUMN snapshot_type TEXT DEFAULT 'auto'`)
   } catch (e: any) {
-    if (!e.message.includes('duplicate column name')) {
+    if (!e?.message?.includes('duplicate column name')) {
       console.error('Migration error adding snapshot_type to chapter_versions:', e)
     }
   }
@@ -1127,7 +1189,7 @@ function createTables(): void {
   try {
     database.run(`ALTER TABLE chapter_versions ADD COLUMN milestone_name TEXT`)
   } catch (e: any) {
-    if (!e.message.includes('duplicate column name')) {
+    if (!e?.message?.includes('duplicate column name')) {
       console.error('Migration error adding milestone_name to chapter_versions:', e)
     }
   }
@@ -1146,12 +1208,25 @@ function createTables(): void {
     CREATE INDEX IF NOT EXISTS idx_timeline_events_book_id ON timeline_events(book_id, story_day);
     CREATE INDEX IF NOT EXISTS idx_verse_timeline_book_id ON verse_timeline_events(book_id, sort_order);
     CREATE INDEX IF NOT EXISTS idx_chapter_versions_chapter_id ON chapter_versions(chapter_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_chapter_versions_user_id ON chapter_versions(user_id);
     CREATE INDEX IF NOT EXISTS idx_comments_chapter_id ON comments(chapter_id);
-    CREATE INDEX IF NOT EXISTS idx_book_maps_book_id ON book_maps(book_id);
     CREATE INDEX IF NOT EXISTS idx_char_rel_book_id ON character_relationships(book_id);
     CREATE INDEX IF NOT EXISTS idx_settings_user_id ON settings(user_id);
+    CREATE INDEX IF NOT EXISTS idx_workspace_state_user_id ON workspace_state(user_id);
+    CREATE INDEX IF NOT EXISTS idx_speech_patterns_character_id ON speech_patterns(character_id);
+    CREATE INDEX IF NOT EXISTS idx_dialogue_samples_character_id ON dialogue_samples(character_id);
+    CREATE INDEX IF NOT EXISTS idx_continuity_events_chapter_id ON continuity_events(chapter_id);
+    CREATE INDEX IF NOT EXISTS idx_continuity_warnings_chapter_id ON continuity_warnings(chapter_id);
+    CREATE INDEX IF NOT EXISTS idx_relationship_events_rel_id ON relationship_events(relationship_id);
+    CREATE INDEX IF NOT EXISTS idx_arc_analysis_book_id ON arc_analysis(book_id);
+    CREATE INDEX IF NOT EXISTS idx_book_maps_book_id ON book_maps(book_id);
+    DROP INDEX IF EXISTS book_maps_by_book;
   `)
 
   // Track schema version for future migrations
-  database.run('PRAGMA user_version = 1')
+  if (existingVersion < CURRENT_SCHEMA_VERSION) {
+    database.run(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
+    return true
+  }
+  return false
 }

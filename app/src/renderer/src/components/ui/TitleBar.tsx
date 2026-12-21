@@ -21,7 +21,10 @@ const getNetworkStatus = () => navigator.onLine
 export default function TitleBar({ onSearch, onTutorial, tutorialPaused = false }: { onSearch?: () => void; onTutorial?: () => void; tutorialPaused?: boolean }) {
   const userId = useUserStore(state => state.user?.id)
   const isGuest = useUserStore(state => state.isGuest)
-  const { currentBook, activeChapter, panelState, toggleSidebar } = useWorkspaceStore()
+  const currentBook = useWorkspaceStore(state => state.currentBook)
+  const activeChapter = useWorkspaceStore(state => state.activeChapter)
+  const sidebarOpen = useWorkspaceStore(state => state.panelState.sidebarOpen)
+  const toggleSidebar = useWorkspaceStore(state => state.toggleSidebar)
   const location = useLocation()
   const isEditorRoute = location.pathname.startsWith('/book')
   const isOnline = useSyncExternalStore(subscribeToNetwork, getNetworkStatus)
@@ -40,7 +43,7 @@ export default function TitleBar({ onSearch, onTutorial, tutorialPaused = false 
     <div className="theme-titlebar titlebar-drag grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center h-9 bg-surface-900 border-b border-surface-800 flex-shrink-0 select-none">
       {/* App icon + title */}
       <div className="titlebar-no-drag flex min-w-0 items-center h-full justify-self-start">
-        {!panelState.sidebarOpen && (
+        {!sidebarOpen && (
           <button
             id="titlebar-toggle-sidebar"
             onClick={toggleSidebar}
@@ -50,7 +53,7 @@ export default function TitleBar({ onSearch, onTutorial, tutorialPaused = false 
             <PanelLeft className="w-4 h-4" />
           </button>
         )}
-        <div className={cn("flex min-w-0 items-center gap-2 pr-4 h-full", panelState.sidebarOpen ? "pl-4" : "")}>
+        <div className={cn("flex min-w-0 items-center gap-2 pr-4 h-full", sidebarOpen ? "pl-4" : "")}>
           <img src={LogoImage} alt="Write Your Thoughts Logo" className="w-3.5 h-3.5 flex-shrink-0 object-contain" />
           <span className="text-xs text-surface-400 font-medium truncate max-w-72">{title}</span>
         </div>

@@ -187,6 +187,11 @@ export function registerDatabaseHandlers(ipcMain: IpcMain): void {
       if (trashedLocal?.deleted_at) {
         return { inserted: false, conflict: false }
       }
+    } else if (typeof cloudRow.book_id === 'string' && cloudRow.book_id) {
+      const trashedParent = dbGet('SELECT deleted_at FROM books WHERE id = ?', [cloudRow.book_id])
+      if (trashedParent?.deleted_at) {
+        return { inserted: false, conflict: false }
+      }
     }
 
     const tableInfo = dbAll(`PRAGMA table_info(${tableName})`) as { name: string }[]
@@ -228,5 +233,15 @@ export function registerDatabaseHandlers(ipcMain: IpcMain): void {
     // No conflict — apply child-preserving ON CONFLICT(id) DO UPDATE
     const applied = runChildPreservingUpsert(tableName, cloudRow, validColumns, ['cloud_id'])
     return { inserted: applied, conflict: false }
+  })
+
+  // Apply a remote Realtime DELETE locally without re-enqueueing an outbound cloud delete
+  ipcMain.handle('database:deleteCloudRow', async (_event, data: { entityType: string; entityId: string }) => {
+    const tableName = UPSERT_ENTITY_TABLES[data?.entityType]
+    if (!tableName || !data?.entityId || typeof data.entityId !== 'string') {
+      return { deleted: false }
+    }
+    dbRun(`DELETE FROM ${tableName} WHERE id = ?`, [data.entityId])
+    return { deleted: true }
   })
 }

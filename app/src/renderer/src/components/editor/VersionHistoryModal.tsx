@@ -1,10 +1,22 @@
 import React, { useEffect, useState } from 'react'
 import { X, Clock, Save, RotateCcw } from 'lucide-react'
-import { format } from 'date-fns'
 import { useToastStore } from '../../stores/toastStore'
 import { useUserStore } from '../../stores/userStore'
 import { ConfirmModal } from '../ui/primitives'
 import { sanitizeRichHtml } from '../../../../shared/htmlSanitizer'
+
+const versionTimestampFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+})
+
+function formatVersionTimestamp(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : versionTimestampFormatter.format(date)
+}
 
 interface Version {
   id: string
@@ -156,7 +168,7 @@ export default function VersionHistoryModal({ chapterId, isOpen, onClose, onRest
                     </span>
                   </div>
                   <div className="flex justify-between items-center w-full text-xs text-surface-400">
-                    <span>{format(new Date(v.created_at), 'MMM d, h:mm a')}</span>
+                    <span>{formatVersionTimestamp(v.created_at)}</span>
                     <span>{v.word_count} words</span>
                   </div>
                 </button>

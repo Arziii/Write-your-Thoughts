@@ -48,7 +48,8 @@ export function setupBrowserApiMock() {
             arch: 'web',
             osRelease: navigator.userAgent,
           }),
-          onDeepLink: (_cb: any) => () => {}
+          onDeepLink: (_cb: any) => () => {},
+          consumePendingDeepLink: async () => null,
         }
       }
 
@@ -65,7 +66,8 @@ export function setupBrowserApiMock() {
           maximize: () => console.log('[BrowserMock] Window maximize'),
           close: () => console.log('[BrowserMock] Window close'),
           onMaximized: (_cb: any) => () => {},
-          onUnmaximized: (_cb: any) => () => {}
+          onUnmaximized: (_cb: any) => () => {},
+          onPrepareClose: (_cb: any) => () => {},
         }
       }
 
@@ -228,11 +230,15 @@ export function setupBrowserApiMock() {
           restoreBuffer: async () => {
             throw new Error('Open the desktop app to restore your workspace.')
           },
+          canAutoBackup: async () => false,
           getPendingSync: async () => [],
+          getPendingSyncCount: async () => 0,
           markSyncComplete: async () => ({ success: true }),
+          markSyncBatchComplete: async () => ({ success: true }),
           getEntityRow: async () => null,
           upsertEntityRow: async () => ({ success: true }),
-          upsertCloudRow: async () => ({ success: true })
+          upsertCloudRow: async () => ({ success: true }),
+          deleteCloudRow: async () => ({ deleted: true }),
         }
       }
 

@@ -885,12 +885,14 @@ async function exportPDF(input: {
 
     await writeFile(htmlPath, html, 'utf8')
 
+    const allowedRemoteCoverUrl =
+      coverImage && isSafeRemoteCoverUrl(coverImage) ? coverImage : null
     const pdfSession = session.fromPartition(`pdf-export-${randomUUID()}`, { cache: false })
     pdfSession.webRequest.onBeforeRequest((details, callback) => {
       const allowed =
         details.url === pathToFileURL(htmlPath).href ||
         details.url.startsWith('data:image/') ||
-        isSafeRemoteCoverUrl(details.url)
+        (allowedRemoteCoverUrl !== null && details.url === allowedRemoteCoverUrl)
       callback({ cancel: !allowed })
     })
 

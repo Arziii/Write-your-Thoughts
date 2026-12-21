@@ -9,7 +9,6 @@ export default {
     extend: {
       fontFamily: {
         sans: ['var(--theme-font-ui)', 'DM Sans', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        charm: ['Charm', 'cursive'],
         serif: ['var(--theme-font-heading)', 'Playfair Display', 'Georgia', 'serif'],
         mono: ['var(--theme-font-mono)', 'JetBrains Mono', 'monospace'],
       },
@@ -65,31 +64,16 @@ export default {
       },
       animation: {
         'fade-in': 'fadeIn 0.15s ease-out',
-        'slide-in-right': 'slideInRight 0.2s ease-out',
-        'slide-in-left': 'slideInLeft 0.2s ease-out',
         'slide-up': 'slideUp 0.2s ease-out',
-        'pulse-soft': 'pulseSoft 2s ease-in-out infinite',
       },
       keyframes: {
         fadeIn: {
           from: { opacity: '0' },
           to: { opacity: '1' },
         },
-        slideInRight: {
-          from: { transform: 'translateX(20px)', opacity: '0' },
-          to: { transform: 'translateX(0)', opacity: '1' },
-        },
-        slideInLeft: {
-          from: { transform: 'translateX(-20px)', opacity: '0' },
-          to: { transform: 'translateX(0)', opacity: '1' },
-        },
         slideUp: {
           from: { transform: 'translateY(10px)', opacity: '0' },
           to: { transform: 'translateY(0)', opacity: '1' },
-        },
-        pulseSoft: {
-          '0%, 100%': { opacity: '1' },
-          '50%': { opacity: '0.5' },
         },
       },
     },

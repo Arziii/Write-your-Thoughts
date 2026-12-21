@@ -23,9 +23,7 @@ import { registerOrganizationsHandlers } from './organizations'
 import { registerWorldRulesHandlers } from './worldRules'
 import { registerStoryBibleHandlers } from './storyBible'
 import { registerCharacterVoiceHandlers } from './characterVoice'
-import { registerEmotionalIntelligenceHandlers } from './emotionalIntelligence'
 import { registerContinuityHandlers } from './continuityEngine'
-import { registerStyleIntelligenceHandlers } from './styleIntelligence'
 import { setupRelationshipHandlers } from './relationships'
 import { registerVerseTimelineHandlers } from './verseTimeline'
 import { registerStoryIntelligenceHandlers } from './storyIntelligence'
@@ -65,9 +63,7 @@ export function registerIpcHandlers(ipcMain: IpcMain): void {
   registerWorldRulesHandlers(ipcMain)
   registerStoryBibleHandlers(ipcMain)
   registerCharacterVoiceHandlers(ipcMain)
-  registerEmotionalIntelligenceHandlers(ipcMain)
   registerContinuityHandlers(ipcMain)
-  registerStyleIntelligenceHandlers(ipcMain)
   setupRelationshipHandlers()
   registerVerseTimelineHandlers(ipcMain)
   registerStoryIntelligenceHandlers()

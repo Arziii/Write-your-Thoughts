@@ -94,13 +94,13 @@ function saveExportPrefs(bookId: string, prefs: StoredBookExportPrefs): void {
 }
 
 export default function ExportModal({ book, isOpen, onClose }: ExportModalProps) {
-  if (!book) return null
+  if (!isOpen || !book) return null
   return <ExportModalContent book={book} isOpen={isOpen} onClose={onClose} />
 }
 
 function ExportModalContent({ book, isOpen, onClose }: ExportModalProps & { book: Book }) {
-  const { localUser } = useUserStore()
-  const { addToast } = useToastStore()
+  const localUser = useUserStore((state) => state.localUser)
+  const addToast = useToastStore((state) => state.addToast)
   const drafts = useWorkspaceStore((state) => state.drafts)
 
   const defaultAuthor =
@@ -264,8 +264,9 @@ function ExportModalContent({ book, isOpen, onClose }: ExportModalProps & { book
     () =>
       chapters.map((chap) => {
         const draft = drafts[chap.id]
-        if (typeof draft === 'string') {
-          return { ...chap, content: draft }
+        const draftContent = typeof draft === 'string' ? draft : draft?.content
+        if (typeof draftContent === 'string') {
+          return { ...chap, content: draftContent }
         }
         return chap
       }),

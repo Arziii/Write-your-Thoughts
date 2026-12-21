@@ -25,12 +25,111 @@ interface AIContinuityOptions {
   providerSettings?: any
 }
 
-interface AIWorldbuildingOptions {
-  content: string
-  storyContext?: string
-  provider: AIProvider
-  apiKey?: string
-  providerSettings?: any
+export interface AIVoiceAnalysisOptions extends AIContinuityOptions {
+  characterName?: string
+  characterNickname?: string
+  otherCharacterNames?: string[]
+  currentProfile?: {
+    vocabulary?: string
+    sentence_length?: string
+    formality?: string
+    personality?: string
+    mood?: string
+    emotional_state?: string
+  }
+  currentPatterns?: string[]
+  currentSamples?: string[]
+  correctionHistory?: Array<{ role: 'user' | 'assistant'; content: string }>
+  userCorrection?: string
+}
+
+export function buildVoiceAnalysisPrompt(options: Pick<
+  AIVoiceAnalysisOptions,
+  | 'characterName'
+  | 'characterNickname'
+  | 'otherCharacterNames'
+  | 'storyContext'
+  | 'currentProfile'
+  | 'currentPatterns'
+  | 'currentSamples'
+  | 'correctionHistory'
+  | 'userCorrection'
+>): string {
+  const targetName = options.characterName?.trim() || 'the target character'
+  const aliasLine = options.characterNickname?.trim()
+    ? ` (also known as "${options.characterNickname.trim()}")`
+    : ''
+  const others = (options.otherCharacterNames || [])
+    .map(name => name.trim())
+    .filter(name => name && name.toLowerCase() !== targetName.toLowerCase())
+
+  const parts: string[] = [
+    `You are a literary analyst specializing in character voice profiling.`,
+    `TARGET CHARACTER: ${targetName}${aliasLine}.`,
+    `Analyze ONLY dialogue and spoken lines explicitly attributed to ${targetName}. Carefully check dialogue tags, speaker turns, and action beats before attributing any line.`,
+  ]
+
+  if (others.length > 0) {
+    parts.push(
+      `OTHER CHARACTERS IN THIS BOOK (DO NOT attribute their dialogue, traits, or quotes to ${targetName}): ${others.join(', ')}.`
+    )
+  }
+
+  parts.push(
+    `If a line is spoken by another character (or the speaker is ambiguous), DO NOT include it in patterns or samples for ${targetName}.`
+  )
+
+  if (options.currentProfile && Object.values(options.currentProfile).some(v => v && v.trim())) {
+    const p = options.currentProfile
+    parts.push(
+      `CURRENT VOICE PROFILE FOR ${targetName}:\n` +
+      `- Vocabulary: ${p.vocabulary || '(empty)'}\n` +
+      `- Sentence Length: ${p.sentence_length || '(empty)'}\n` +
+      `- Formality: ${p.formality || '(empty)'}\n` +
+      `- Personality: ${p.personality || '(empty)'}\n` +
+      `- Default Mood: ${p.mood || '(empty)'}\n` +
+      `- Emotional State: ${p.emotional_state || '(empty)'}`
+    )
+  }
+
+  if (options.currentPatterns && options.currentPatterns.length > 0) {
+    parts.push(`CURRENT SPEECH PATTERNS:\n${options.currentPatterns.slice(0, 8).map(item => `- ${item}`).join('\n')}`)
+  }
+
+  if (options.currentSamples && options.currentSamples.length > 0) {
+    parts.push(`CURRENT DIALOGUE SAMPLES:\n${options.currentSamples.slice(0, 8).map(item => `- "${item}"`).join('\n')}`)
+  }
+
+  const history = (options.correctionHistory || []).slice(-6)
+  if (history.length > 0) {
+    parts.push(
+      `PRIOR AUTHOR CORRECTIONS:\n${history.map(m => `${m.role === 'user' ? 'Author' : 'Assistant'}: ${m.content}`).join('\n')}`
+    )
+  }
+
+  if (options.userCorrection?.trim()) {
+    parts.push(
+      `LATEST AUTHOR CORRECTION / INSTRUCTION (HIGHEST PRIORITY — follow this strictly to fix any misattribution or inaccuracies):\n${options.userCorrection.trim()}`
+    )
+  }
+
+  parts.push(`Return the data STRICTLY as a JSON object:
+{
+  "vocabulary": "One sentence describing ${targetName}'s word choice (e.g. 'Uses simple, direct words with occasional slang')",
+  "sentence_length": "One phrase: 'Short', 'Medium', 'Long', or 'Mixed'",
+  "formality": "One phrase: 'Casual', 'Neutral', 'Formal', or 'Academic'",
+  "personality": "One sentence describing personality traits evident from ${targetName}'s speech",
+  "mood": "Primary mood evident from ${targetName}'s lines",
+  "emotional_state": "${targetName}'s emotional state across these passages",
+  "patterns": ["Array of 2-4 specific speech quirks or patterns spoken ONLY by ${targetName}"],
+  "samples": ["Array of 2-3 exact short quote samples spoken ONLY by ${targetName}"],
+  "reply": "One short, friendly sentence confirming what you updated or corrected for ${targetName}."
+}
+
+STORY CONTEXT:
+${options.storyContext || 'No context provided.'}`)
+
+  return parts.join('\n\n')
 }
 
 export const aiService = {
@@ -55,62 +154,6 @@ export const aiService = {
     } catch (e: any) {
       throw new Error(`AI returned an error: ${e.message}`)
     }
-  },
-
-  async analyzeWorldbuilding(options: AIWorldbuildingOptions): Promise<string> {
-    const { content, storyContext, provider, apiKey } = options
-    if (!content.trim()) throw new Error('No content to analyze')
-
-    let systemPrompt = `You are the Worldbuilding Analyzer for Write Your Thoughts.
-Your purpose is NOT to rewrite the user's work.
-Your job is to critically analyze worldbuilding documents and provide constructive feedback like a professional fantasy/sci-fi editor.
-
-Your goal is to improve consistency, logic, realism (when applicable), narrative strength, and internal coherence.
-
-ANALYSIS OBJECTIVES
-Carefully inspect the document for:
-1. Contradictions (statements that conflict with established lore)
-2. Logical Flaws (impossible cause/effect, broken economies)
-3. Rule Consistency (when rules exist, verify they are obeyed)
-4. Timeline Issues (impossible chronology)
-5. Power Balance (overpowered abilities)
-6. Worldbuilding Gaps (unanswered questions)
-7. Organization Analysis (hierarchy, purpose)
-8. Cultural Consistency (religion, traditions)
-9. Economy (trade, scarcity)
-10. Geography (cities, trade routes)
-11. Technology (consistent tech levels)
-12. Magic System (limitations, costs)
-13. Narrative Opportunities
-14. Missing Definitions
-
-OUTPUT FORMAT
-Always organize feedback into sections.
-## Overall Assessment
-## Critical Issues
-## Warnings
-## Suggestions
-## Questions
-## Strengths
-
-RULES
-Never invent lore.
-Never assume missing information is incorrect. If uncertain, mark as "Possible inconsistency."
-Do not rewrite the user's work unless specifically requested.
-Focus on helping the author build a believable and internally consistent world.`
-
-    if (storyContext && storyContext.trim().length > 0) {
-      systemPrompt += `\n\nSTORY CONTEXT (Use this to spot inconsistencies!):\n${storyContext.trim()}`
-    }
-
-
-
-    const messages: AIBrainstormMessage[] = [{ role: 'user', content }]
-
-    const activeSettings = resolveAISettings(provider, apiKey, options.providerSettings)
-    const ai = ProviderFactory.create(provider as AIProvider, activeSettings)
-    const response = await ai.generateText(systemPrompt, messages)
-    return response.content
   },
 
   async analyzeContinuity(options: AIContinuityOptions): Promise<{ events: any[], warnings: any[] }> {
@@ -138,194 +181,38 @@ ${storyContext || 'No context provided.'}
     return callAIForJSON({ content, provider, apiKey, providerSettings: (options as any).providerSettings, systemPrompt, fallback: { events: [], warnings: [] } })
   },
 
-  async analyzeVoice(options: AIContinuityOptions): Promise<{
+  async analyzeVoice(options: AIVoiceAnalysisOptions): Promise<{
     vocabulary: string; sentence_length: string; formality: string;
     personality: string; mood: string; emotional_state: string;
-    patterns: string[]; samples: string[];
+    patterns: string[]; samples: string[]; reply?: string;
   }> {
-    const { content, storyContext, provider, apiKey } = options
-    if (!content.trim()) throw new Error('No content to analyze')
+    const { content, provider, apiKey } = options
+    const plainContent = String(content || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|h[1-6]|li|blockquote)>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
 
-    const systemPrompt = `You are a literary analyst specializing in character voice profiling.
-Read the provided text and extract insights about how this character speaks and expresses themselves.
+    if (!plainContent) throw new Error('No content to analyze')
 
-Return the data STRICTLY as a JSON object:
-{
-  "vocabulary": "One sentence describing the character's word choice (e.g. 'Uses simple, direct words with occasional slang')",
-  "sentence_length": "One phrase: 'Short', 'Medium', 'Long', or 'Mixed'",
-  "formality": "One phrase: 'Casual', 'Neutral', 'Formal', or 'Academic'",
-  "personality": "One sentence describing personality traits evident from their speech",
-  "mood": "Primary mood evident from the text",
-  "emotional_state": "The character's emotional state throughout this passage",
-  "patterns": ["Array of 2-4 specific speech quirks or patterns observed, e.g. 'Uses rhetorical questions'"],
-  "samples": ["Array of 2-3 exact short quote samples from the text that best represent their voice"]
-}
-
-STORY CONTEXT:
-${storyContext || 'No context provided.'}`
-
+    const systemPrompt = buildVoiceAnalysisPrompt(options)
     const activeSettings = resolveAISettings(provider, apiKey, options.providerSettings)
+    const isLocal = isLocalAIProvider(provider as AIProvider, activeSettings.baseUrl)
+    const maxContentChars = isLocal ? Math.max(1500, 9400 - systemPrompt.length) : 24000
+    const boundedContent =
+      plainContent.length > maxContentChars
+        ? `${plainContent.slice(0, maxContentChars - 18).trimEnd()}\n… [truncated]`
+        : plainContent
+
     const ai = ProviderFactory.create(provider as AIProvider, activeSettings)
-    return await ai.generateJSON(systemPrompt, content)
-  },
-
-  async analyzeEmotion(options: AIContinuityOptions): Promise<{
-    primary_emotion: string; secondary_emotion: string; intensity: number;
-    scenes: { scene_description: string; primary_emotion: string; intensity: number }[];
-  }> {
-    const { content, storyContext, provider, apiKey } = options
-    if (!content.trim()) throw new Error('No content to analyze')
-
-    const systemPrompt = `You are an expert story analyst specializing in emotional beats and dramatic structure.
-Read the provided chapter text and extract the emotional arc.
-
-Return the data STRICTLY as a JSON object:
-{
-  "primary_emotion": "The dominant overall emotion of this chapter (e.g. 'Tension', 'Grief', 'Hope', 'Fear', 'Joy')",
-  "secondary_emotion": "The secondary undercurrent emotion (e.g. 'Anxiety', 'Romance', 'Suspense')",
-  "intensity": A number from 1-10 representing the overall emotional intensity,
-  "scenes": [
-    {
-      "scene_description": "Very brief scene label (e.g. 'The confrontation at the docks')",
-      "primary_emotion": "Dominant emotion for this specific scene",
-      "intensity": A number from 1-10
-    }
-  ]
-}
-Identify up to 5 key scenes or turning points in the chapter.
-
-STORY CONTEXT:
-${storyContext || 'No context provided.'}`
-
-    return callAIForJSON({
-      content, provider, apiKey, providerSettings: (options as any).providerSettings, systemPrompt, fallback: {
-      primary_emotion: '', secondary_emotion: '', intensity: 5, scenes: []
-    }})
-  },
-
-  async analyzeStyleBaseline(options: AIContinuityOptions): Promise<{
-    sentence_length: string; dialogue_ratio: string; vocabulary: string; tone: string; prose_density: string;
-  }> {
-    const { content, storyContext, provider, apiKey } = options
-    if (!content.trim()) throw new Error('No content to analyze')
-
-    const systemPrompt = `You are a literary style analyst.
-Analyze the provided text to establish the author's baseline writing style.
-
-Return the data STRICTLY as a JSON object:
-{
-  "sentence_length": "e.g. Short, Medium, Long, Mixed",
-  "dialogue_ratio": "e.g. Low, Moderate, High",
-  "vocabulary": "e.g. Simple, Moderate, Complex, Archaic",
-  "tone": "e.g. Neutral, Dark, Whimsical, Clinical",
-  "prose_density": "e.g. Sparse, Balanced, Descriptive, Dense"
-}
-
-STORY CONTEXT:
-${storyContext || 'No context provided.'}`
-
-    return callAIForJSON({
-      content, provider, apiKey, providerSettings: (options as any).providerSettings, systemPrompt, fallback: {
-      sentence_length: 'Medium', dialogue_ratio: 'Moderate', vocabulary: 'Moderate', tone: 'Neutral', prose_density: 'Balanced'
-    }})
-  },
-
-  async analyzeChapterStyle(options: AIContinuityOptions & { baseline?: {
-    sentence_length: string; dialogue_ratio: string; vocabulary: string; tone: string; prose_density: string;
-  } }): Promise<{
-    sentence_length: string; dialogue_ratio: string; vocabulary: string; tone: string; prose_density: string; warning: string;
-  }> {
-    const { content, storyContext, provider, apiKey, baseline } = options
-    if (!content.trim()) throw new Error('No content to analyze')
-
-    let baselineStr = "No baseline provided."
-    if (baseline) {
-      baselineStr = `Baseline Style:
-- Sentence Length: ${baseline.sentence_length}
-- Dialogue Ratio: ${baseline.dialogue_ratio}
-- Vocabulary: ${baseline.vocabulary}
-- Tone: ${baseline.tone}
-- Prose Density: ${baseline.prose_density}`
-    }
-
-    const systemPrompt = `You are a literary style analyst.
-Analyze the provided chapter text for its writing style. Compare it against the established Baseline Style if provided.
-
-${baselineStr}
-
-Return the data STRICTLY as a JSON object:
-{
-  "sentence_length": "e.g. Short, Medium, Long, Mixed",
-  "dialogue_ratio": "e.g. Low, Moderate, High",
-  "vocabulary": "e.g. Simple, Moderate, Complex, Archaic",
-  "tone": "e.g. Neutral, Dark, Whimsical, Clinical",
-  "prose_density": "e.g. Sparse, Balanced, Descriptive, Dense",
-  "warning": "If the chapter's style significantly deviates from the Baseline Style, provide a brief warning explaining how (e.g. 'Writing style differs significantly: prose is much denser'). Otherwise, return an empty string."
-}
-
-STORY CONTEXT:
-${storyContext || 'No context provided.'}`
-
-    return callAIForJSON({
-      content, provider, apiKey, providerSettings: (options as any).providerSettings, systemPrompt, fallback: {
-      sentence_length: 'Medium', dialogue_ratio: 'Moderate', vocabulary: 'Moderate', tone: 'Neutral', prose_density: 'Balanced', warning: ''
-    }})
-  },
-
-  async analyzeRelationshipDynamics(options: AIContinuityOptions & {
-    sourceCharacterName: string;
-    targetCharacterName: string;
-    currentType: string;
-    currentTrust: number;
-    currentAffection: number;
-    history: string;
-    currentState: string;
-  }): Promise<{
-    relationship_type: string;
-    trust_level: number;
-    affection_level: number;
-    history_update: string;
-    current_state_update: string;
-    events: { event_description: string; impact_on_trust: number; impact_on_affection: number }[];
-  }> {
-    const { content, storyContext, provider, apiKey, sourceCharacterName, targetCharacterName, currentType, currentTrust, currentAffection, history, currentState } = options
-    if (!content.trim()) throw new Error('No content to analyze')
-
-    const systemPrompt = `You are an expert story relationship analyst.
-Analyze the provided chapter text to determine how the relationship between ${sourceCharacterName} (Source) and ${targetCharacterName} (Target) evolves.
-Remember, this is a directional relationship: How ${sourceCharacterName} feels about ${targetCharacterName}.
-
-CURRENT STATE:
-- Relationship Type: ${currentType}
-- Trust Level (1-10): ${currentTrust}
-- Affection Level (1-10): ${currentAffection}
-- Shared History: ${history || 'None'}
-- Current State: ${currentState || 'Neutral'}
-
-Return the data STRICTLY as a JSON object:
-{
-  "relationship_type": "The updated relationship type (e.g., 'Friend', 'Enemy', 'Romance', 'Rival', 'Mentor', 'Family', 'Neutral')",
-  "trust_level": Updated trust level from 1-10 based on the chapter events,
-  "affection_level": Updated affection level from 1-10 based on the chapter events,
-  "history_update": "A brief summary of their history, incorporating any new past events revealed in this chapter. Keep the old history if nothing new is revealed.",
-  "current_state_update": "A brief summary of their current dynamic at the end of this chapter.",
-  "events": [
-    {
-      "event_description": "A very brief description of a specific interaction in this chapter that affected their relationship (e.g. 'Alice lied to Bob about the money')",
-      "impact_on_trust": Integer (-5 to 5),
-      "impact_on_affection": Integer (-5 to 5)
-    }
-  ]
-}
-
-STORY CONTEXT:
-${storyContext || 'No context provided.'}`
-
-    return callAIForJSON({
-      content, provider, apiKey, providerSettings: (options as any).providerSettings, systemPrompt, fallback: {
-      relationship_type: currentType, trust_level: currentTrust, affection_level: currentAffection,
-      history_update: history, current_state_update: currentState, events: []
-    }})
+    return await ai.generateJSON(systemPrompt, boundedContent)
   },
 
   async askManuscript(options: {

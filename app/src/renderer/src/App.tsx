@@ -1,17 +1,18 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { authService } from './services/authService'
+import { isSupabaseConfigured } from './services/supabase'
 import { useUserStore } from './stores/userStore'
 import { useWorkspaceStore } from './stores/workspaceStore'
 import { useToastStore } from './stores/toastStore'
-import LoginPage from './pages/auth/LoginPage'
-import RegisterPage from './pages/auth/RegisterPage'
-import VerifyEmailPage from './pages/auth/VerifyEmailPage'
-import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
-import ResetPasswordPage from './pages/auth/ResetPasswordPage'
 import WorkspacePage from './pages/workspace/WorkspacePage'
 import AppLayout from './layouts/AppLayout'
 import AuthLayout from './components/ui/AuthWindowBar'
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'))
+const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage'))
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'))
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'))
 const ChatStudioPage = lazy(() => import('./pages/workspace/ChatStudioPage'))
 import ToastContainer from './components/ui/ToastContainer'
@@ -27,11 +28,17 @@ import type { User } from '@supabase/supabase-js'
 import type { Book } from './types'
 
 function App() {
-  const { user, isLoading, setUser, setLocalUser, setLoading, setSettings } = useUserStore()
+  const user = useUserStore(state => state.user)
+  const isLoading = useUserStore(state => state.isLoading)
+  const setUser = useUserStore(state => state.setUser)
+  const setLocalUser = useUserStore(state => state.setLocalUser)
+  const setLoading = useUserStore(state => state.setLoading)
+  const setSettings = useUserStore(state => state.setSettings)
   const theme = useUserStore(state => state.settings?.theme)
-  const { refreshFromDb } = useWorkspaceStore()
-  const { addToast } = useToastStore()
+  const refreshFromDb = useWorkspaceStore(state => state.refreshFromDb)
+  const addToast = useToastStore(state => state.addToast)
   const navigate = useNavigate()
+  const booksLoadedForUserRef = useRef<string | null>(null)
 
   useEffect(() => {
     const stopSync = startCloudSyncScheduler()
@@ -54,29 +61,32 @@ function App() {
     }
   }, [])
 
-
   useEffect(() => {
-    // Deep Link Listener
+    // Deep Link Listener (restricted to explicit wyt://auth/* callback routes)
     const handleDeepLink = async (url: string) => {
       try {
-        const hashParams = new URLSearchParams(url.split('#')[1])
+        const isAllowedAuthRoute =
+          url.startsWith('wyt://auth/callback') || url.startsWith('wyt://auth/reset-password')
+        if (!isAllowedAuthRoute) return
+
+        const hashFragment = url.includes('#') ? url.split('#')[1] : ''
+        const hashParams = new URLSearchParams(hashFragment)
         const accessToken = hashParams.get('access_token')
         const refreshToken = hashParams.get('refresh_token')
         const type = hashParams.get('type')
-        
+
         if (accessToken && refreshToken) {
-          console.log('[DeepLink] Setting session from deep link...')
           const { error } = await authService.setSession(accessToken, refreshToken)
           if (error) throw error
           addToast('Successfully authenticated!', 'success')
-          
+
           if (type === 'recovery') {
             navigate('/reset-password')
           } else {
             navigate('/')
           }
-        } else if (url.includes('auth/reset-password')) {
-           navigate('/reset-password' + (url.split('#')[1] ? '#' + url.split('#')[1] : ''))
+        } else if (url.startsWith('wyt://auth/reset-password')) {
+          navigate('/reset-password' + (hashFragment ? '#' + hashFragment : ''))
         }
       } catch (err) {
         console.error('[DeepLink] Error handling deep link:', err)
@@ -89,7 +99,6 @@ function App() {
     void window.api.system?.consumePendingDeepLink?.().then((pendingUrl: string | null) => {
       if (pendingUrl) void handleDeepLink(pendingUrl)
     })
-    // End Deep Link Listener
 
     let active = true
     let sessionRevision = 0
@@ -102,7 +111,7 @@ function App() {
           await openWorkspace(cachedUser, revision)
           return
         }
-        if (navigator.onLine) {
+        if (navigator.onLine && isSupabaseConfigured) {
           const session = await authService.getSession()
           if (active && session?.user) await openWorkspace(session.user, revision)
         }
@@ -121,6 +130,7 @@ function App() {
         isLocalGuestUser(nextUser) ? Promise.resolve(0) : window.api.auth.countGuestBooks().catch(() => 0),
       ])
       if (!active || revision !== sessionRevision) return
+      booksLoadedForUserRef.current = nextUser.id
       useWorkspaceStore.getState().setBooks((userBooks as Book[]) ?? [])
       useUserStore.getState().setGuestBookCount(guestCount)
       setLocalUser(profile ?? null)
@@ -133,6 +143,7 @@ function App() {
     const { data: { subscription } } = authService.onAuthStateChange((event, nextUser) => {
       if (event === 'SIGNED_OUT') {
         sessionRevision++
+        booksLoadedForUserRef.current = null
         setUser(null)
         setLocalUser(null)
         setSettings(null)
@@ -150,9 +161,8 @@ function App() {
 
     // Track selection changes globally for TextAreas and Inputs to support AI Polish on any page
     let lastActiveTextArea: HTMLTextAreaElement | HTMLInputElement | null = null
-    
-    // We don't import debounce here to keep it simple, just basic throttle
-    let selTimeout: any = null
+
+    let selTimeout: ReturnType<typeof setTimeout> | null = null
     const handleSelectionChange = () => {
       if (selTimeout) clearTimeout(selTimeout)
       selTimeout = setTimeout(() => {
@@ -169,8 +179,8 @@ function App() {
     }
     document.addEventListener('selectionchange', handleSelectionChange)
 
-    const handleReplaceSelection = (e: any) => {
-      const { text } = e.detail
+    const handleReplaceSelection = (e: Event) => {
+      const { text } = (e as CustomEvent<{ text: string }>).detail
       if (lastActiveTextArea && document.body.contains(lastActiveTextArea)) {
         lastActiveTextArea.focus()
         document.execCommand('insertText', false, text)
@@ -182,7 +192,7 @@ function App() {
       active = false
       subscription.unsubscribe()
       stopDeepLinks?.()
-      clearTimeout(selTimeout)
+      if (selTimeout) clearTimeout(selTimeout)
       document.removeEventListener('selectionchange', handleSelectionChange)
       window.removeEventListener('replace-textarea-selection', handleReplaceSelection)
     }
@@ -190,7 +200,9 @@ function App() {
 
   useEffect(() => {
     if (!user?.id || window.api.isMock) return
+    if (booksLoadedForUserRef.current === user.id) return
     let active = true
+    booksLoadedForUserRef.current = user.id
     window.api.books
       .getAll(user.id)
       .then((userBooks: unknown) => {
@@ -236,14 +248,10 @@ function App() {
             if (eventType === 'DELETE') {
               const targetId = typeof row.id === 'string' ? row.id : ''
               if (targetId) {
-                if (entityType === 'book') await window.api.books.delete(targetId)
-                else if (entityType === 'chapter') await window.api.chapters.delete(targetId)
-                else if (entityType === 'character') await window.api.characters.delete(targetId)
-                else if (entityType === 'location') await window.api.locations.delete(targetId)
-                else if (entityType === 'note') await window.api.notes.delete(targetId)
-                else if (entityType === 'codex') await window.api.codex.delete(targetId)
+                await window.api.database.deleteCloudRow({ entityType, entityId: targetId })
               }
             } else if (entityType === 'workspace_state') {
+              if (row.user_id && row.user_id !== userId) return
               await window.api.database.upsertCloudRow({
                 entityType: 'workspace_state',
                 row: {
@@ -256,6 +264,8 @@ function App() {
                 },
               })
             } else {
+              const ownerId = row.owner_id ?? row.user_id
+              if (entityType === 'book' && ownerId && ownerId !== userId) return
               const normalizedRow =
                 entityType === 'book' && row.owner_id && !row.user_id
                   ? { ...row, user_id: row.owner_id }

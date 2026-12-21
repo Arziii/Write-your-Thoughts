@@ -46,11 +46,19 @@ export default function LoginPage() {
       setIsFreshLogin(true)
       const result = await authService.signIn(email, password)
       if (!result.user) throw new Error('No account was returned. Please sign in again.')
-      const [localUser, settings] = await Promise.all([
+      const [localUser, settings, guestCount] = await Promise.all([
         window.api.auth.getStoredUser(result.user.id),
         window.api.settings.get(result.user.id),
+        window.api.auth.countGuestBooks().catch(() => 0),
       ])
-      useUserStore.setState({ user: result.user, localUser: localUser ?? null, settings: settings ?? null })
+      useUserStore.getState().setGuestBookCount(guestCount)
+      useUserStore.setState({
+        user: result.user,
+        isGuest: false,
+        localUser: localUser ?? null,
+        settings: settings ?? null,
+      })
+      setIsFreshLogin(false)
       if (result.restoredFromCloud) {
         setIsRestoring(true)
         addToast('Data restored from cloud. Loading your workspace...', 'success')

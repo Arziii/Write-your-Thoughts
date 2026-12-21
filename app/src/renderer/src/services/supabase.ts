@@ -25,6 +25,9 @@ export const authStorageKey = 'sb-' + new URL(safeUrl).hostname.split('.')[0] + 
 export const supabase = createClient(safeUrl, safeKey, {
   global: {
     fetch: (input, init) => {
+      if (!isSupabaseConfigured) {
+        return Promise.reject(new TypeError('Cloud sync is not configured'))
+      }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         return Promise.reject(new TypeError('Cloud connection is offline'))
       }
@@ -34,8 +37,8 @@ export const supabase = createClient(safeUrl, safeKey, {
   auth: {
     storage: typeof window !== 'undefined' ? window.localStorage : undefined,
     storageKey: authStorageKey,
-    persistSession: true,
-    autoRefreshToken: true,
+    persistSession: isSupabaseConfigured,
+    autoRefreshToken: isSupabaseConfigured,
     detectSessionInUrl: false, // Desktop app - no URL-based auth
   },
 })

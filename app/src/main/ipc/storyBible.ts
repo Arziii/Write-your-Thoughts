@@ -1,5 +1,5 @@
 import { IpcMain } from 'electron'
-import { dbRun, dbGet, dbAll } from '../database/init'
+import { dbRun, dbGet } from '../database/init'
 import { v4 as uuidv4 } from 'uuid'
 
 export function registerStoryBibleHandlers(ipcMain: IpcMain): void {

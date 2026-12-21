@@ -17,6 +17,7 @@ import { LOCAL_GUEST_EMAIL, LOCAL_GUEST_USER_ID } from '../../../../shared/local
 import ExportModal from '../../components/export/ExportModal'
 import Modal from '../../components/ui/Modal'
 import { authService } from '../../services/authService'
+import { syncNow } from '../../services/syncService'
 import { deleteImage, uploadImage } from '../../services/storageService'
 import { getDashboardCover, saveLocalDashboardCover } from '../../services/dashboardBackground'
 import { ProviderSettings, AIProvider, DeletedBook } from '../../types'
@@ -206,7 +207,7 @@ export default function SettingsPage() {
     return () => {
       cancelled = true
     }
-  }, [user?.id, activeCategory])
+  }, [user?.id, activeCategory === 'recycle-bin'])
 
   const handleRestoreDeletedBook = async (book: DeletedBook) => {
     if (!user?.id) return
@@ -1361,6 +1362,7 @@ export default function SettingsPage() {
                           const refreshedBooks = (await window.api.books.getAll(user.id)) as any[]
                           useWorkspaceStore.getState().setBooks(refreshedBooks || [])
                           setGuestBookCount(0)
+                          void syncNow()
                           addToast(`Moved ${res.migratedBooks} local book(s) into your account.`, 'success')
                         } catch (err: any) {
                           addToast(err?.message || 'Could not move local books.', 'error')

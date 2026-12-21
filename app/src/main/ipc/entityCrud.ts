@@ -1,5 +1,5 @@
 import { IpcMain } from 'electron'
-import { dbRunQueuedEdit, dbRun, dbGet, dbAll } from '../database/init'
+import { dbRunQueuedEdit, dbGet, dbAll, dbTransaction, isBookOwnedByLocalGuest, isEntityOwnedByLocalGuest } from '../database/init'
 import { v4 as uuidv4 } from 'uuid'
 
 export interface BookEntityCrudConfig {
@@ -36,23 +36,28 @@ export function registerBookEntityCrud(ipcMain: IpcMain, config: BookEntityCrudC
     const now = new Date().toISOString()
     const bookId = String(data.bookId || '')
     const primaryValue = String(data[primaryField] ?? '')
+    const skipSync = isBookOwnedByLocalGuest(bookId)
 
-    if (includeEmptyContentOnCreate) {
-      dbRun(
-        `INSERT INTO ${tableName} (id, book_id, ${primaryField}, content, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)`,
-        [id, bookId, primaryValue, now, now]
-      )
-    } else {
-      dbRun(
-        `INSERT INTO ${tableName} (id, book_id, ${primaryField}, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-        [id, bookId, primaryValue, now, now]
-      )
-    }
+    dbTransaction((database) => {
+      if (includeEmptyContentOnCreate) {
+        database.run(
+          `INSERT INTO ${tableName} (id, book_id, ${primaryField}, content, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?)`,
+          [id, bookId, primaryValue, now, now]
+        )
+      } else {
+        database.run(
+          `INSERT INTO ${tableName} (id, book_id, ${primaryField}, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+          [id, bookId, primaryValue, now, now]
+        )
+      }
 
-    dbRun(
-      `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at) VALUES (?, ?, ?, 'create', 'pending', ?)`,
-      [uuidv4(), syncEntityType, id, now]
-    )
+      if (!skipSync) {
+        database.run(
+          `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at) VALUES (?, ?, ?, 'create', 'pending', ?)`,
+          [uuidv4(), syncEntityType, id, now]
+        )
+      }
+    })
     return dbGet(`SELECT * FROM ${tableName} WHERE id = ?`, [id])
   })
 
@@ -83,11 +88,16 @@ export function registerBookEntityCrud(ipcMain: IpcMain, config: BookEntityCrudC
 
   ipcMain.handle(`${channelPrefix}:delete`, async (_event, id: string) => {
     const now = new Date().toISOString()
-    dbRun(
-      `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at) VALUES (?, ?, ?, 'delete', 'pending', ?)`,
-      [uuidv4(), syncEntityType, id, now]
-    )
-    dbRun(`DELETE FROM ${tableName} WHERE id = ?`, [id])
+    const skipSync = isEntityOwnedByLocalGuest(syncEntityType, id)
+    dbTransaction((database) => {
+      if (!skipSync) {
+        database.run(
+          `INSERT INTO sync_queue (id, entity_type, entity_id, operation, status, created_at) VALUES (?, ?, ?, 'delete', 'pending', ?)`,
+          [uuidv4(), syncEntityType, id, now]
+        )
+      }
+      database.run(`DELETE FROM ${tableName} WHERE id = ?`, [id])
+    })
     return { success: true }
   })
 }
